@@ -93,8 +93,8 @@ async def update_sku(sku_id: str, body: SkuUpdate,
     if body.status:
         if body.status == "active":
             rp = upd.get("reward_points", sku.get("reward_points"))
-            if rp is None:
-                raise HTTPException(400, "Set an approved reward value before activating this SKU")
+            if not rp or rp <= 0:
+                raise HTTPException(400, "Set an approved reward value (greater than zero) before activating this SKU")
         upd["status"] = body.status
     upd["updated_at"] = iso()
     await db.skus.update_one({"id": sku_id}, {"$set": upd})

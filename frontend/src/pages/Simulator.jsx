@@ -4,34 +4,46 @@ import api, { rupees, formatApiError, BRAND_COLORS } from "@/lib/api";
 import { toast } from "sonner";
 import { ArrowLeft, QrCode, Send, Gift, RotateCw } from "lucide-react";
 
-// --- Scratch card ---
-function ScratchCard({ prize, onDone }) {
+// --- Scratch card: plays on first tap (guarded) ---
+function ScratchCard({ onPlay, onDone }) {
+  const [prize, setPrize] = useState(null);
   const [revealed, setRevealed] = useState(false);
+  const busy = useRef(false);
+  const handle = async () => {
+    if (revealed || busy.current) return;
+    busy.current = true;
+    const p = await onPlay();
+    if (!p) { busy.current = false; return; }
+    setPrize(p); setRevealed(true);
+    setTimeout(onDone, 1000);
+  };
   return (
-    <div className="relative w-56 h-28 mx-auto rounded-xl overflow-hidden select-none cursor-pointer" data-testid="consumer-simulator-play-scratch-card"
-      onClick={() => { if (!revealed) { setRevealed(true); setTimeout(onDone, 700); } }}>
+    <div className="relative w-56 h-28 mx-auto rounded-xl overflow-hidden select-none cursor-pointer" data-testid="consumer-simulator-play-scratch-card" onClick={handle}>
       <div className="absolute inset-0 flex flex-col items-center justify-center bg-white border-2 border-dashed border-violet-300 rounded-xl">
         <Gift className="text-violet-500 mb-1" size={22} />
-        <span className="text-lg font-bold text-violet-700 font-head">{prize.prize_points > 0 ? `+${prize.prize_points} pts` : "No win"}</span>
-        <span className="text-[11px] text-slate-400">{prize.prize_label}</span>
+        <span className="text-lg font-bold text-violet-700 font-head">{prize ? (prize.prize_points > 0 ? `+${prize.prize_points} pts` : "No win") : "🎁"}</span>
+        <span className="text-[11px] text-slate-400">{prize?.prize_label || "Scratch to reveal"}</span>
       </div>
-      <div className={`scratch-cover absolute inset-0 tnp-gradient flex items-center justify-center text-white font-semibold text-sm ${revealed ? "opacity-0 pointer-events-none" : "opacity-100"}`}>
-        Tap to scratch
-      </div>
+      <div className={`scratch-cover absolute inset-0 tnp-gradient flex items-center justify-center text-white font-semibold text-sm ${revealed ? "opacity-0 pointer-events-none" : "opacity-100"}`}>Tap to scratch</div>
     </div>
   );
 }
 
-// --- Spin wheel ---
-function SpinWheel({ prize, onDone }) {
+// --- Spin wheel: plays on spin click (guarded) ---
+function SpinWheel({ onPlay, onDone }) {
   const [angle, setAngle] = useState(0);
+  const [prize, setPrize] = useState(null);
   const [spun, setSpun] = useState(false);
+  const busy = useRef(false);
   const colors = ["#6D28D9", "#DB2777", "#D97706", "#15803D", "#0EA5E9", "#9A3412"];
-  const spin = () => {
-    if (spun) return;
-    setSpun(true);
+  const spin = async () => {
+    if (spun || busy.current) return;
+    busy.current = true;
+    const p = await onPlay();
+    if (!p) { busy.current = false; return; }
+    setPrize(p); setSpun(true);
     setAngle(360 * 5 + Math.floor(Math.random() * 360));
-    setTimeout(onDone, 4200);
+    setTimeout(onDone, 4300);
   };
   return (
     <div className="flex flex-col items-center">
@@ -42,7 +54,7 @@ function SpinWheel({ prize, onDone }) {
       {!spun ? (
         <button data-testid="consumer-simulator-spin-wheel-btn" onClick={spin} className="mt-3 tnp-gradient text-white text-sm font-semibold px-5 py-2 rounded-full flex items-center gap-1.5"><RotateCw size={14} /> Spin</button>
       ) : (
-        <div className="mt-3 text-sm font-bold text-violet-700">{prize.prize_points > 0 ? `You won +${prize.prize_points} pts!` : "Better luck next time"}</div>
+        <div className="mt-3 text-sm font-bold text-violet-700">{prize?.prize_points > 0 ? `You won +${prize.prize_points} pts!` : "Better luck next time"}</div>
       )}
     </div>
   );
@@ -51,54 +63,68 @@ function SpinWheel({ prize, onDone }) {
 export default function Simulator() {
   const nav = useNavigate();
   const [scenario, setScenario] = useState(null);
-  const [step, setStep] = useState("scan"); // scan, joined, receipt, game, redeem, feedback, done
+  const [step, setStep] = useState("scan");
   const [msgs, setMsgs] = useState([]);
   const [customerId, setCustomerId] = useState(null);
   const [brandId, setBrandId] = useState("brownsugar");
   const [game, setGame] = useState(null);
-  const [gameResult, setGameResult] = useState(null);
+  const gameResultRef = useRef(null);
   const [upi, setUpi] = useState("");
   const [redeemPts, setRedeemPts] = useState(100);
   const [balance, setBalance] = useState(0);
   const [chatInput, setChatInput] = useState("");
   const scrollRef = useRef(null);
 
-  useEffect(() => { api.get("/sim/scenario").then((r) => { setScenario(r.data); setBrandId(r.data.brand.id); }); }, []);
-  useEffect(() => { scrollRef.current?.scrollTo(0, scrollRef.current.scrollHeight); }, [msgs]);
+  const fetchScenario = async () => {
+    try { const { data } = await api.get("/sim/scenario"); setScenario(data); setBrandId(data.brand.id); return data; }
+    catch (e) { toast.error("No active QR available. Create & activate a batch in the admin portal."); return null; }
+  };
+  useEffect(() => { fetchScenario(); }, []);
+  useEffect(() => { scrollRef.current?.scrollTo(0, scrollRef.current.scrollHeight); }, [msgs, step]);
 
   const bot = (text) => setMsgs((m) => [...m, { from: "bot", text }]);
   const me = (text) => setMsgs((m) => [...m, { from: "me", text }]);
 
   const join = async () => {
-    me("Scanned a product QR 📷");
-    const r = await api.get(`/qr/resolve/${scenario.token}`);
-    bot(`Welcome to ${r.data.brand.name} Rewards! 🎉 (Powered by TagnPay)\nProduct: ${r.data.sku_name}\n\nReply to accept program terms & claim your points.`);
-    setStep("joined");
+    try {
+      me("Scanned a product QR 📷");
+      const r = await api.get(`/qr/resolve/${scenario.token}`);
+      bot(`Welcome to ${r.data.brand.name} Rewards! 🎉 (Powered by TagnPay)\nProduct: ${r.data.sku_name}\n\nReply to accept program terms & claim your points.`);
+      setStep("joined");
+    } catch (e) { toast.error(formatApiError(e.response?.data?.detail)); }
   };
 
   const claim = async () => {
     me("I accept the terms ✅");
     try {
-      const { data } = await api.post("/qr/claim", { token: scenario.token, phone: "+9199" + Math.floor(10000000 + Math.random() * 89999999), name: "Simulator User", state: "Maharashtra" });
+      const phone = "+9199" + Math.floor(10000000 + Math.random() * 89999999);
+      const { data } = await api.post("/qr/claim", { token: scenario.token, phone, name: "Simulator User", state: "Maharashtra" });
       setCustomerId(data.customer_id);
       const r = data.receipt;
       setBalance(r.balance);
       bot(`🧾 Receipt\n${r.sku_name}\nBase points: ${r.base_points}\nScheme bonus: ${r.bonus_points}\nTotal earned: ${r.total_points}\nBalance: ${r.balance} pts`);
       if (data.game_available) { setGame(data.game_available); setStep("game"); bot(`🎁 You've unlocked ${data.game_available.name}! Tap to play.`); }
       else setStep("redeem");
-    } catch (e) { toast.error(formatApiError(e.response?.data?.detail)); }
+    } catch (e) {
+      const status = e.response?.status;
+      toast.error(formatApiError(e.response?.data?.detail));
+      if (status === 409 || status === 400) { bot("That code was already used. Fetching a fresh demo product…"); const s = await fetchScenario(); if (s) setStep("scan"); }
+    }
   };
 
   const playGame = async () => {
-    const { data } = await api.post(`/games/${game.id}/play`, { customer_id: customerId });
-    setGameResult(data);
+    try {
+      const { data } = await api.post(`/games/${game.id}/play`, { customer_id: customerId });
+      gameResultRef.current = data;
+      return data;
+    } catch (e) { toast.error(formatApiError(e.response?.data?.detail)); return null; }
   };
 
   const afterGame = async () => {
-    if (gameResult?.prize_points > 0) { bot(`🎉 You won ${gameResult.prize_points} points!`); }
+    const res = gameResultRef.current;
+    if (res?.prize_points > 0) bot(`🎉 You won ${res.prize_points} points!`);
     else bot("No win this time — your base reward is safe!");
-    const { data } = await api.get(`/customers/${customerId}`);
-    setBalance(data.balances[brandId] || 0);
+    try { const { data } = await api.get(`/customers/${customerId}`); setBalance(data.balances[brandId] || 0); } catch (e) {}
     setStep("redeem");
   };
 
@@ -114,16 +140,18 @@ export default function Simulator() {
 
   const sendFeedback = async (rating) => {
     me(`Rated ${rating}★`);
-    await api.post("/feedback/responses", { customer_id: customerId, brand_id: brandId, rating, comment: "", touchpoint: "after_redeem" });
-    bot("Thank you for your feedback! 💜 Your rewards journey is complete.");
-    setStep("done");
+    try {
+      await api.post("/feedback/responses", { customer_id: customerId, brand_id: brandId, rating, comment: "", touchpoint: "after_redeem" });
+      bot("Thank you for your feedback! 💜 Your rewards journey is complete.");
+      setStep("done");
+    } catch (e) { toast.error(formatApiError(e.response?.data?.detail)); }
   };
 
   const sendChat = async () => {
     if (!chatInput.trim()) return;
     const q = chatInput; setChatInput(""); me(q);
-    const { data } = await api.post("/sim/chat", { customer_id: customerId, message: q });
-    bot(data.reply);
+    try { const { data } = await api.post("/sim/chat", { customer_id: customerId, message: q }); bot(data.reply); }
+    catch (e) { bot("Assistant unavailable right now."); }
   };
 
   const accent = BRAND_COLORS[brandId] || "#6D28D9";
@@ -135,16 +163,13 @@ export default function Simulator() {
         <div className="text-xs font-semibold text-violet-700 bg-violet-50 border border-violet-100 px-2.5 py-1 rounded-full">Consumer Simulator · Sandbox</div>
       </div>
 
-      {/* Phone frame */}
       <div className="w-[380px] max-w-full bg-black rounded-[2.5rem] p-2.5 shadow-2xl">
         <div className="bg-white rounded-[2rem] overflow-hidden flex flex-col h-[680px]">
-          {/* WA header */}
           <div className="px-4 py-3 flex items-center gap-3 text-white" style={{ background: "#075E54" }}>
             <div className="w-9 h-9 rounded-full bg-white/20 flex items-center justify-center font-bold">S</div>
             <div className="flex-1"><div className="font-semibold text-sm">SUGAR Group Rewards</div><div className="text-[11px] opacity-80">online · Powered by TagnPay</div></div>
           </div>
 
-          {/* chat */}
           <div ref={scrollRef} className="flex-1 overflow-y-auto chat-bg p-3 space-y-2">
             {msgs.length === 0 && (
               <div className="text-center mt-10">
@@ -159,22 +184,15 @@ export default function Simulator() {
             ))}
             {step === "game" && game && (
               <div className="bg-white rounded-xl p-3 shadow-sm fade-in">
-                {!gameResult ? (
-                  game.game_type === "spin"
-                    ? <SpinWheelLoader game={game} onPlay={playGame} result={gameResult} onFinish={afterGame} setResult={setGameResult} customerId={customerId} />
-                    : <ScratchLoader game={game} onPlay={playGame} result={gameResult} onFinish={afterGame} setResult={setGameResult} customerId={customerId} />
-                ) : (
-                  game.game_type === "spin"
-                    ? <SpinWheel prize={gameResult} onDone={afterGame} />
-                    : <ScratchCard prize={gameResult} onDone={afterGame} />
-                )}
+                {game.game_type === "spin"
+                  ? <SpinWheel onPlay={playGame} onDone={afterGame} />
+                  : <ScratchCard onPlay={playGame} onDone={afterGame} />}
               </div>
             )}
           </div>
 
-          {/* action bar */}
           <div className="border-t border-slate-200 p-3 bg-white">
-            {step === "scan" && <button data-testid="consumer-simulator-scan-qr-btn" disabled={!scenario} onClick={join} className="w-full tnp-gradient text-white font-semibold py-2.5 rounded-full flex items-center justify-center gap-2"><QrCode size={16} /> Scan Product QR</button>}
+            {step === "scan" && <button data-testid="consumer-simulator-scan-qr-btn" disabled={!scenario} onClick={join} className="w-full tnp-gradient text-white font-semibold py-2.5 rounded-full flex items-center justify-center gap-2 disabled:opacity-50"><QrCode size={16} /> Scan Product QR</button>}
             {step === "joined" && <button data-testid="consumer-simulator-join-whatsapp-btn" onClick={claim} className="w-full tnp-gradient text-white font-semibold py-2.5 rounded-full">Accept & Claim Points</button>}
             {step === "redeem" && (
               <div className="space-y-2">
@@ -204,14 +222,4 @@ export default function Simulator() {
       <div className="mt-4 text-xs text-slate-400">SUGAR Cosmetics Group Rewards · Powered by TagnPay</div>
     </div>
   );
-}
-
-// loaders trigger the API play then render the result component
-function ScratchLoader({ game, customerId, setResult }) {
-  useEffect(() => { api.post(`/games/${game.id}/play`, { customer_id: customerId }).then((r) => setResult(r.data)); }, []);
-  return <div className="text-center text-sm text-slate-400 py-6">Preparing your scratch card…</div>;
-}
-function SpinWheelLoader({ game, customerId, setResult }) {
-  useEffect(() => { api.post(`/games/${game.id}/play`, { customer_id: customerId }).then((r) => setResult(r.data)); }, []);
-  return <div className="text-center text-sm text-slate-400 py-6">Preparing the wheel…</div>;
 }

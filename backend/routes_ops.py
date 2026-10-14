@@ -163,8 +163,8 @@ async def reconcile_payout(pid: str, outcome: str,
     p = await db.payouts.find_one({"id": pid})
     if not p:
         raise HTTPException(404, "Payout not found")
-    if p["status"] == "succeeded":
-        raise HTTPException(409, "Payout already succeeded; cannot regress")
+    if p["status"] in ("succeeded", "failed", "reversed"):
+        raise HTTPException(409, f"Payout is already in terminal state '{p['status']}'; cannot reconcile again")
     red = await db.redemptions.find_one({"id": p["redemption_id"]})
     if outcome == "succeeded":
         await db.payouts.update_one({"id": pid}, {"$set": {"status": "succeeded", "utr": "UTR" + gen_id()[:10].upper()}})

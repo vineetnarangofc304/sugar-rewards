@@ -1,0 +1,71 @@
+{
+  "summary": "Executed 35 pytest cases over backend covering auth, catalog/import, QR engine (atomic single-winner validated via 5-way concurrent claim), customers/passbook with masking, schemes, games (prob sum + entitlement), feedback, campaigns (WA-blocked), redemptions/payouts (reserve + reconcile idempotency + release-on-fail), RBAC (support/finance/brand_manager-scoped-to-twacha), overview + all 7 report types, and sim/scenario. 34/35 passed. Frontend: admin login, Overview KPIs, Products/QR/Customers/Reports navigation all working. Consumer simulator: scan + claim + scratch game worked; redeem/feedback flow was blocked by an unhandled 409 rejection overlay.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "PATCH /api/skus/{id}",
+        "issue": "A SKU can be set to status='active' even when reward_points=0. Spec requires that activating a SKU without a configured reward value be rejected (400). Currently the PATCH blindly $set's whatever body is passed. Add validation: if body.status=='active' then target reward_points (post-update) must be > 0.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": [
+      {
+        "endpoint": "POST /api/sim/chat",
+        "issue": "Model id 'claude-sonnet-5-5' is likely invalid (typical ids are 'claude-sonnet-4-5' / 'claude-3-5-sonnet'). The graceful fallback hides this but AI feature will never actually respond. Verify model name with emergentintegrations docs."
+      },
+      {
+        "endpoint": "GET /api/overview",
+        "issue": "'members' count uses an empty filter when brand filter is not a string (e.g. $in), so for group_admin/super_admin with multiple brands it counts ALL customers across the DB, not scoped — correct here but worth asserting intent via comment."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "Simulator.jsx",
+        "issue": "Unhandled promise rejection surfaces as a dev-overlay modal ('Request failed with status code 409') after certain simulator steps (e.g. when the next sim/scenario fetches a token that was already claimed, or when claim is retried). All axios calls in the simulator should wrap errors with try/catch and surface a friendly inline message instead of letting the rejection bubble up.",
+        "selector": "Simulator axios calls (join/claim/redeem/feedback)",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Consumer simulator end-to-end",
+        "issue": "After the 409 overlay appears, the UPI input and feedback button become unreachable (overlay intercepts). Core cause is backend returning 409 for second claim on a token the simulator state already consumed. Backend behaviour is correct (single-winner); the simulator just needs to refresh scenario or show success state instead.",
+        "affected_selectors": ["consumer-simulator-upi-id-input", "consumer-simulator-redeem-upi-btn", "consumer-simulator-submit-feedback-btn"]
+      }
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_backend.py",
+    "/app/test_reports/pytest/results.xml"
+  ],
+  "action_items": [
+    "Reject PATCH /api/skus/{id} when status=='active' and resulting reward_points<=0 (return 400).",
+    "In /app/frontend/src/pages/Simulator.jsx, wrap join/claim/redeem/feedback axios calls with try/catch and show inline toast; refetch /api/sim/scenario if a 409 is received so the user gets a fresh unclaimed demo token.",
+    "Confirm the LlmChat model identifier used in routes_ops.py sim_chat (currently 'claude-sonnet-5-5'); likely should be 'claude-sonnet-4-5' or supported variant."
+  ],
+  "critical_code_review_comments": [
+    "routes_catalog.update_sku performs blind $set with no state-machine validation (reward_points>0 required for active, cannot deactivate active batches, etc.).",
+    "routes_loyalty.evaluate_schemes mutates scheme.used_budget_points before confirming the claim; if a later step raises, the budget usage is still incremented. Consider transactional ordering or compensating decrement on failure.",
+    "routes_loyalty.claim: idempotent own-replay returns the previously stored receipt (good), but the second same-phone claim does NOT re-evaluate schemes/create another ledger - correctly idempotent. Edge case: find_one_and_update uses default return=before, so 'updated' truthy means we just set status=claimed — correct. OK.",
+    "routes_ops.create_redemption inserts a reserve ledger and the payout atomically but not inside a transaction; a crash between the two leaves orphan reserved points. Acceptable for sandbox, flag for prod.",
+    "routes_ops.reconcile_payout: 'failed' path can be called repeatedly after a failed status, each time inserting a new 'redeem_release' ledger entry (double-release). Only 'succeeded' is guarded. Should also block transitions from terminal 'failed'.",
+    "routes_ops.sim_chat uses model 'claude-sonnet-5-5' which looks like a typo; verify."
+  ],
+  "updated_files": [
+    "/app/backend/tests/__init__.py",
+    "/app/backend/tests/test_backend.py"
+  ],
+  "success_rate": {
+    "backend": "97% (34/35)",
+    "frontend": "80% - admin fully working; simulator fails on redeem/feedback due to unhandled 409"
+  },
+  "test_credentials": "Owner vineetnarangofc@gmail.com/Sugar@Rewards2026, Finance priya.finance@tagnpay.app/Demo@2026, Brand (TWACHA) neha.brand@tagnpay.app/Demo@2026, Support sam.support@tagnpay.app/Demo@2026 — all verified working.",
+  "seed_data_creation": "Tests create a fresh active QR batch (3 tokens) per session, a TEST_Weekend_2x scheme, and manually top up a customer via admin adjust for redemption flow. No persistent fixtures required; tests are safe to re-run.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Backend regression suite at /app/backend/tests/test_backend.py (pytest). Core critical flows (QR single-winner concurrency, payout reserve/reconcile/release, RBAC scoping+masking) all pass. One real backend bug remaining: SKU activation does not enforce reward_points>0. Simulator UI needs error-handling for 409 responses. The reconcile_payout idempotency check only blocks regression from 'succeeded', not from 'failed' — second failed-reconcile would double-release points.",
+  "rca_of_the_issue": "SKU activation guard missing in routes_catalog.update_sku: the handler does $set on the body dict without validating business rules. Fix: fetch current sku, merge body, then if resulting status=='active' require reward_points>0, else raise HTTPException(400). For simulator: wrap axios.post in try/catch and setError state; call fetchScenario() again on 409."
+}
