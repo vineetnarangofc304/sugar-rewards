@@ -1,0 +1,273 @@
+{
+  "project_info": {
+    "name": "Sugar Cosmetics Group Rewards",
+    "tagline": "Multi-Brand Enterprise Loyalty & Gamification Platform",
+    "attribution": "Powered by TagnPay",
+    "app_type": "hybrid_fullstack",
+    "theme_mode": "light",
+    "target_devices": ["desktop_admin_portal", "mobile_whatsapp_simulator"]
+  },
+  "brand_archetype": {
+    "primary_archetype": "SWISS & HIGH-CONTRAST + BEAUTY LUXE",
+    "vibe": "Polished, data-rich enterprise operations platform with vibrant luxury cosmetics aesthetic and frictionless WhatsApp-first consumer engagement",
+    "brands_managed": [
+      {
+        "id": "sugar",
+        "name": "SUGAR Cosmetics",
+        "tagline": "Bold, High-Performance Beauty",
+        "accent": "#DC2341",
+        "bg_soft": "#FFF1F2"
+      },
+      {
+        "id": "brownsugar",
+        "name": "Brownsugar",
+        "tagline": "Nude & Earthy Everyday Luxury",
+        "accent": "#9A3412",
+        "bg_soft": "#FFF7ED"
+      },
+      {
+        "id": "twacha",
+        "name": "TWACHA",
+        "tagline": "Botanical Skin Science & Hydration",
+        "accent": "#15803D",
+        "bg_soft": "#F0FDF4"
+      },
+      {
+        "id": "soguud",
+        "name": "SOGUUD",
+        "tagline": "Clean & Playful Daily Care",
+        "accent": "#D97706",
+        "bg_soft": "#FEF3C7"
+      }
+    ]
+  },
+  "colors": {
+    "background": {
+      "main": "#F8FAFC",
+      "surface": "#FFFFFF",
+      "subtle": "#F1F5F9",
+      "sidebar": "#0F172A",
+      "whatsapp_bg": "#E5DDD5"
+    },
+    "typography": {
+      "primary": "#0F172A",
+      "secondary": "#475569",
+      "muted": "#64748B",
+      "on_dark": "#F8FAFC",
+      "whatsapp_chat": "#111B21"
+    },
+    "brand_accents": {
+      "tagnpay_violet": "#6D28D9",
+      "tagnpay_violet_hover": "#5B21B6",
+      "tagnpay_violet_light": "#F5F3FF",
+      "tagnpay_violet_border": "#DDD6FE",
+      "sugar_crimson": "#DC2341",
+      "sugar_crimson_hover": "#BE123C",
+      "sugar_crimson_light": "#FFF1F2"
+    },
+    "semantic": {
+      "success": "#10B981",
+      "success_bg": "#ECFDF5",
+      "warning": "#F59E0B",
+      "warning_bg": "#FEF3C7",
+      "error": "#EF4444",
+      "error_bg": "#FEF2F2",
+      "info": "#3B82F6",
+      "info_bg": "#EFF6FF"
+    },
+    "borders": {
+      "light": "#E2E8F0",
+      "subtle": "#F1F5F9",
+      "accent": "#C4B5FD"
+    }
+  },
+  "typography": {
+    "heading_font": "Plus Jakarta Sans, Outfit, sans-serif",
+    "body_font": "DM Sans, sans-serif",
+    "mono_font": "JetBrains Mono, monospace",
+    "rules": {
+      "no_inter_for_headings": true,
+      "head_tracking": "tracking-tight",
+      "overlines": "uppercase tracking-[0.15em] text-xs font-semibold text-slate-500",
+      "h1": "text-3xl lg:text-4xl font-bold text-slate-900 tracking-tight",
+      "h2": "text-2xl lg:text-3xl font-bold text-slate-900 tracking-tight",
+      "h3": "text-lg lg:text-xl font-semibold text-slate-800",
+      "h4": "text-base font-semibold text-slate-800",
+      "body": "text-sm text-slate-600 leading-relaxed",
+      "small": "text-xs text-slate-500"
+    }
+  },
+  "layout_and_navigation": {
+    "admin": {
+      "sidebar": {
+        "style": "Dark solid navy sidebar (#0F172A) with TagnPay Violet brand badges",
+        "width": "260px desktop collapsable",
+        "nav_items": [
+          "Overview Dashboard",
+          "Brands Master",
+          "Products / SKUs (147)",
+          "QR Codes Hub",
+          "Customers & Passbook",
+          "WhatsApp Inbox & Flow",
+          "Loyalty Schemes Builder",
+          "Games (Scratch & Spin)",
+          "Feedback & NPS",
+          "Campaigns (WhatsApp/SMS)",
+          "Redemptions & Payouts",
+          "Analytics & Reports (8)",
+          "Team & Access Roles",
+          "Settings & API Keys"
+        ]
+      },
+      "header": {
+        "style": "Clean white sticky header with backdrop-blur, solid white bg (#FFFFFF), bottom border (#E2E8F0)",
+        "elements": [
+          "Brand Selector dropdown (All Brands, SUGAR, Brownsugar, TWACHA, SOGUUD)",
+          "Date Range Quick Selector (Today, 7D, 30D, Custom)",
+          "Search bar (Customers, Orders, SKUs, QR IDs)",
+          "Notifications Dropdown bell with badge",
+          "TagnPay Powered Attribution Badge",
+          "Admin User Profile Dropdown"
+        ]
+      },
+      "container_padding": "p-6 lg:p-8 max-w-[1600px] mx-auto space-y-8"
+    },
+    "consumer_simulator": {
+      "style": "Mobile device mockup frame (360px-420px width) with device switcher (iPhone / Android / Full Screen view)",
+      "whatsapp_theme": {
+        "header_bg": "#075E54",
+        "header_text": "#FFFFFF",
+        "chat_bg": "#E5DDD5",
+        "sent_bubble": "#DCF8C6",
+        "received_bubble": "#FFFFFF"
+      },
+      "journey_steps": [
+        "Step 1: Scan Product QR Code (Interactive Scanner / Upload preview)",
+        "Step 2: WhatsApp Auto-Join & Welcome Greeting",
+        "Step 3: Receipt Upload & Instant Points Credit Notification",
+        "Step 4: Gamification Trigger (Scratch Card or Spin & Win Wheel)",
+        "Step 5: Reward Claim & Instant UPI Transfer to Bank",
+        "Step 6: Real-time Passbook Ledger & Tier Status",
+        "Step 7: Feedback Rating & WhatsApp Quick Survey"
+      ]
+    }
+  },
+  "required_modules": {
+    "admin_login": {
+      "title": "Sugar Cosmetics Group Rewards Login",
+      "features": ["Role selector", "Demo 1-click login presets", "Powered by TagnPay branding footer"]
+    },
+    "overview_dashboard": {
+      "title": "Operations Command Center",
+      "kpis": [
+        "Total Loyalty Members (142,850)",
+        "Points Issued vs Redeemed (8.4M / 6.1M)",
+        "Total Payouts Disbursed (₹18.4 Lakhs)",
+        "Active QR Scans (48,210)",
+        "WhatsApp Conversion Rate (94.2%)",
+        "NPS Score (4.8 / 5.0)"
+      ],
+      "charts": ["Daily Scans & Member Onboarding", "Brand Revenue & Loyalty Attribution", "Payout Settlement Speed Histogram"]
+    },
+    "brands_master": {
+      "brands": ["SUGAR Cosmetics", "Brownsugar", "TWACHA", "SOGUUD"],
+      "features": ["Brand settings", "Custom points ratio", "Tier thresholds", "Logo & color customizer"]
+    },
+    "products_sku_master": {
+      "count": 147,
+      "features": ["Filter by Brand & Category", "Points Multiplier tags", "CSV SKU Bulk Import Preview Modal", "Quick search & edit drawer"]
+    },
+    "qr_codes_hub": {
+      "features": ["Batch QR Generator", "Unique SKU linking", "Print PDF Export simulation", "Scan velocity & anti-fraud analytics"]
+    },
+    "customers_passbook": {
+      "features": ["Customer Directory", "Passbook Ledger (Credit/Debit entries)", "Manual points adjustment modal", "Audit log"]
+    },
+    "whatsapp_inbox": {
+      "features": ["Live Simulator Chat", "Template Message Builder", "Quick Reply Buttons", "Automation Flow Visualizer"]
+    },
+    "schemes_builder": {
+      "features": ["Visual Condition Builder (If Spend > X on Brand Y give Z points)", "Scheme Simulator Tester", "Active/Paused scheme toggles"]
+    },
+    "games_manager": {
+      "games": ["Scratch Card Rewards", "Spin the Lucky Wheel"],
+      "features": ["Probability & prize pool configuration", "Direct playable canvas/interactive game test sandbox"]
+    },
+    "feedback_manager": {
+      "features": ["NPS Distribution", "Sentiment analysis tags", "Customer sentiment stream", "Auto WhatsApp follow-up rule builder"]
+    },
+    "campaigns_engine": {
+      "features": ["Broadcast Campaign Builder", "Audience Segmenter", "WhatsApp / SMS / RCS channel switcher", "Delivery & CTR tracking"]
+    },
+    "redemptions_payouts": {
+      "features": ["Finance Settlement Queue", "Instant UPI Payout simulation", "Bank verification status", "Bulk approval action", "Settlement Audit Export"]
+    },
+    "reports_hub": {
+      "report_types": [
+        "Executive ROI Summary",
+        "Brand Wise Performance",
+        "Top 20 Performing SKUs",
+        "Regional Scan Map & Heatmap",
+        "Game Payout & Cost Ratio",
+        "Customer Retention Cohorts",
+        "WhatsApp Drop-off Funnel",
+        "Financial Settlement Audit Log"
+      ]
+    },
+    "team_access": {
+      "roles": ["Super Admin", "Brand Manager", "Finance Controller", "Customer Support Agent"]
+    },
+    "settings_integrations": {
+      "sections": ["TagnPay Gateway API Keys", "WhatsApp Business API Credentials", "UPI Settlement Gateway", "Webhooks & Web Security"]
+    }
+  },
+  "image_urls": {
+    "cosmetics_hero_1": "https://images.unsplash.com/photo-1631214524115-9942bf927d4a?crop=entropy&cs=srgb&fm=jpg&q=85",
+    "cosmetics_hero_2": "https://images.unsplash.com/photo-1626895872564-b691b6877b83?crop=entropy&cs=srgb&fm=jpg&q=85",
+    "skincare_display_1": "https://images.unsplash.com/photo-1608979048467-6194dabc6a3d?crop=entropy&cs=srgb&fm=jpg&q=85",
+    "skincare_display_2": "https://images.unsplash.com/photo-1676570092589-a6c09ecbb373?crop=entropy&cs=srgb&fm=jpg&q=85"
+  },
+  "testing_and_automation": {
+    "data_testid_convention": "kebab-case, role-based, unique for every interactive & display element",
+    "mandatory_data_testids": [
+      "admin-login-email-input",
+      "admin-login-password-input",
+      "admin-login-submit-button",
+      "admin-sidebar-nav-overview",
+      "admin-sidebar-nav-brands",
+      "admin-sidebar-nav-products",
+      "admin-sidebar-nav-qr-codes",
+      "admin-sidebar-nav-customers",
+      "admin-sidebar-nav-whatsapp",
+      "admin-sidebar-nav-schemes",
+      "admin-sidebar-nav-games",
+      "admin-sidebar-nav-feedback",
+      "admin-sidebar-nav-campaigns",
+      "admin-sidebar-nav-redemptions",
+      "admin-sidebar-nav-reports",
+      "admin-sidebar-nav-team",
+      "admin-sidebar-nav-settings",
+      "admin-header-brand-selector",
+      "admin-header-date-filter",
+      "consumer-simulator-scan-qr-btn",
+      "consumer-simulator-join-whatsapp-btn",
+      "consumer-simulator-upload-receipt-btn",
+      "consumer-simulator-play-scratch-card",
+      "consumer-simulator-spin-wheel-btn",
+      "consumer-simulator-redeem-upi-btn",
+      "consumer-simulator-upi-id-input",
+      "consumer-simulator-submit-feedback-btn",
+      "tagnpay-attribution-badge"
+    ]
+  },
+  "instructions_to_main_agent": [
+    "Ensure 'Powered by TagnPay' attribution is prominently displayed on Admin Login, Admin Footer, Mobile Simulator header/footer, and all Report exports.",
+    "Remove any occurrence of the word 'Emergent' from code, strings, logos, titles, metadata, and docs.",
+    "Maintain a crisp light theme for the Enterprise Admin Portal with solid `#FFFFFF` cards, `#F8FAFC` page background, dark navy text `#0F172A`, and violet accent `#6D28D9` for TagnPay identity.",
+    "Provide seamless toggling or split view between the Desktop Enterprise Admin Portal and the Mobile Consumer WhatsApp Journey Simulator.",
+    "Ensure all 147 SKUs can be filtered, searched, and updated with point multipliers, and include a CSV bulk import preview modal.",
+    "Build fully interactive games: a Canvas/DOM-based Scratch Card revealing points/cash and a 3D/SVG Spin-the-Wheel with real physics and win state triggers.",
+    "Make sure all interactive elements include explicit `data-testid` attributes adhering to the kebab-case schema specified above.",
+    "Use standard JS/JSX syntax consistent with React .jsx / .js files in `/app/frontend/src/`."
+  ]
+}
