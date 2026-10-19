@@ -3,7 +3,7 @@ import api, { rupees, formatApiError } from "@/lib/api";
 import { useApp } from "@/context/AppContext";
 import { PageHead, Loading, Pill, BrandDot, Empty } from "@/components/common";
 import { toast } from "sonner";
-import { Search, X, AlertTriangle, RefreshCw } from "lucide-react";
+import { Search, X, AlertTriangle, RefreshCw, Plus } from "lucide-react";
 
 export default function Products() {
   const { selectedBrand } = useApp();
@@ -51,11 +51,28 @@ export default function Products() {
 
   const batch = batches[0];
 
+  const addSku = async () => {
+    try {
+      const body = { brand_id: addForm.brand_id || brands[0]?.id, name: addForm.name };
+      if (addForm.category) body.category = addForm.category;
+      if (addForm.mrp_rupees !== "") body.mrp_rupees = parseFloat(addForm.mrp_rupees);
+      if (addForm.reward_points !== "") body.reward_points = parseInt(addForm.reward_points);
+      await api.post("/skus", body);
+      toast.success("SKU added");
+      setShowAdd(false);
+      setAddForm({ brand_id: "", name: "", category: "", mrp_rupees: "", reward_points: "" });
+      load();
+    } catch (e) { toast.error(formatApiError(e.response?.data?.detail)); }
+  };
+
   return (
     <div>
       <PageHead overline="SKU Master" title={`Products / SKUs${data ? ` (${data.total})` : ""}`}
         desc="147 real workbook records imported in Draft / Needs-configuration state. Reward points are NULL and must be approved before QR activation."
-        actions={<button data-testid="reimport-btn" onClick={reimport} className="flex items-center gap-2 text-sm font-semibold text-violet-700 bg-violet-50 border border-violet-100 px-3 py-2 rounded-lg hover:bg-violet-100"><RefreshCw size={14} /> Idempotent Re-import</button>} />
+        actions={<>
+          <button data-testid="add-sku-btn" onClick={() => { setAddForm({ brand_id: selectedBrand !== "ALL" ? selectedBrand : brands[0]?.id, name: "", category: "", mrp_rupees: "", reward_points: "" }); setShowAdd(true); }} className="flex items-center gap-2 text-sm font-semibold text-white tnp-gradient px-3 py-2 rounded-lg"><Plus size={14} /> Add SKU</button>
+          <button data-testid="reimport-btn" onClick={reimport} className="flex items-center gap-2 text-sm font-semibold text-violet-700 bg-violet-50 border border-violet-100 px-3 py-2 rounded-lg hover:bg-violet-100"><RefreshCw size={14} /> Idempotent Re-import</button>
+        </>} />
 
       {batch && (
         <div className="mb-5 grid grid-cols-2 md:grid-cols-5 gap-3 text-sm">
@@ -141,6 +158,36 @@ export default function Products() {
               )}
               <label className="flex items-center gap-2 text-sm"><input data-testid="sku-activate-check" type="checkbox" checked={edit._activate} onChange={(e) => setEdit({ ...edit, _activate: e.target.checked })} /> Activate SKU (requires reward points)</label>
               <button data-testid="sku-save-btn" onClick={saveEdit} className="w-full tnp-gradient text-white font-semibold py-2.5 rounded-lg">Save configuration</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showAdd && (
+        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={() => setShowAdd(false)}>
+          <div className="w-full max-w-md bg-white rounded-xl p-6 fade-in" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-4"><h3 className="text-lg font-bold font-head">Add SKU</h3><button onClick={() => setShowAdd(false)}><X size={18} className="text-slate-400" /></button></div>
+            <div className="space-y-3 text-sm">
+              <div>
+                <label className="text-xs font-semibold text-slate-600">Brand</label>
+                <select data-testid="add-sku-brand" value={addForm.brand_id} onChange={(e) => setAddForm({ ...addForm, brand_id: e.target.value })} className="w-full mt-1 px-3 py-2 rounded-lg border border-slate-200">
+                  {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-600">SKU name</label>
+                <input data-testid="add-sku-name" value={addForm.name} onChange={(e) => setAddForm({ ...addForm, name: e.target.value })} placeholder="e.g. Glow Serum 30ml" className="w-full mt-1 px-3 py-2 rounded-lg border border-slate-200" />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-600">Category (optional)</label>
+                <input data-testid="add-sku-category" value={addForm.category} onChange={(e) => setAddForm({ ...addForm, category: e.target.value })} className="w-full mt-1 px-3 py-2 rounded-lg border border-slate-200" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div><label className="text-xs font-semibold text-slate-600">MRP (₹, optional)</label><input data-testid="add-sku-mrp" type="number" value={addForm.mrp_rupees} onChange={(e) => setAddForm({ ...addForm, mrp_rupees: e.target.value })} className="w-full mt-1 px-3 py-2 rounded-lg border border-slate-200" /></div>
+                <div><label className="text-xs font-semibold text-slate-600">Reward pts (optional)</label><input data-testid="add-sku-points" type="number" value={addForm.reward_points} onChange={(e) => setAddForm({ ...addForm, reward_points: e.target.value })} className="w-full mt-1 px-3 py-2 rounded-lg border border-slate-200" /></div>
+              </div>
+              <p className="text-[11px] text-slate-400">New SKUs are created in Draft and must be activated with an approved reward value before QR use. Duplicate names per brand are rejected.</p>
+              <button data-testid="add-sku-submit" onClick={addSku} className="w-full tnp-gradient text-white font-semibold py-2.5 rounded-lg">Add SKU</button>
             </div>
           </div>
         </div>

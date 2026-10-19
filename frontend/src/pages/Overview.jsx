@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import api, { rupees } from "@/lib/api";
 import { useApp } from "@/context/AppContext";
 import { PageHead, Kpi, Loading, BrandDot } from "@/components/common";
@@ -7,8 +8,10 @@ import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, BarChart, 
 
 export default function Overview() {
   const { selectedBrand, brands } = useApp();
+  const nav = useNavigate();
   const [data, setData] = useState(null);
   const [setup, setSetup] = useState(null);
+  const goReport = (tab) => nav(`/app/reports?tab=${tab}`);
 
   useEffect(() => {
     const b = selectedBrand === "ALL" ? "" : `?brand=${selectedBrand}`;
@@ -35,12 +38,12 @@ export default function Overview() {
       )}
 
       <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 mb-8">
-        <Kpi testid="kpi-members" label="Members" value={data.members.toLocaleString("en-IN")} icon={Users} accent="#6D28D9" />
-        <Kpi testid="kpi-points" label="Points Issued" value={data.points_issued.toLocaleString("en-IN")} icon={Coins} accent="#D97706" />
-        <Kpi testid="kpi-payouts" label="Payouts Disbursed" value={rupees(data.payouts_paise)} icon={Banknote} accent="#15803D" />
-        <Kpi testid="kpi-scans" label="Valid Scans" value={data.scans.toLocaleString("en-IN")} icon={QrCode} accent="#0EA5E9" />
-        <Kpi testid="kpi-games" label="Game Plays" value={data.game_plays.toLocaleString("en-IN")} icon={Gamepad2} accent="#DB2777" />
-        <Kpi testid="kpi-nps" label="Avg Feedback" value={`${data.nps || "—"} / 5`} icon={Star} accent="#F59E0B" />
+        <Kpi testid="kpi-members" label="Members" value={data.members.toLocaleString("en-IN")} icon={Users} accent="#6D28D9" onClick={() => goReport("registration")} />
+        <Kpi testid="kpi-points" label="Points Issued" value={data.points_issued.toLocaleString("en-IN")} icon={Coins} accent="#D97706" onClick={() => goReport("behaviour")} />
+        <Kpi testid="kpi-payouts" label="Payouts Disbursed" value={rupees(data.payouts_paise)} icon={Banknote} accent="#15803D" onClick={() => goReport("fund_transfer")} />
+        <Kpi testid="kpi-scans" label="Valid Scans" value={data.scans.toLocaleString("en-IN")} icon={QrCode} accent="#0EA5E9" onClick={() => goReport("behaviour")} />
+        <Kpi testid="kpi-games" label="Game Plays" value={data.game_plays.toLocaleString("en-IN")} icon={Gamepad2} accent="#DB2777" onClick={() => goReport("gaming")} />
+        <Kpi testid="kpi-nps" label="Avg Feedback" value={`${data.nps || "—"} / 5`} icon={Star} accent="#F59E0B" onClick={() => goReport("feedback")} />
       </div>
 
       <div className="grid lg:grid-cols-3 gap-6">

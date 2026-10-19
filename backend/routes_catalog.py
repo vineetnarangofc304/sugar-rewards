@@ -4,6 +4,7 @@ from pydantic import BaseModel
 from typing import Optional
 from core import (db, get_current_user, require_roles, scope_filter, user_brand_ids,
                   clean, gen_id, iso, audit, ALL_BRANDS)
+import report_logic as RL
 import seed as seedmod
 
 router = APIRouter()
@@ -100,6 +101,34 @@ async def update_sku(sku_id: str, body: SkuUpdate,
     await db.skus.update_one({"id": sku_id}, {"$set": upd})
     await audit(user, "sku.update", "sku", sku_id, upd)
     return clean(await db.skus.find_one({"id": sku_id}))
+
+
+class SkuCreate(BaseModel):
+    brand_id: str
+    name: str
+    category: Optional[str] = None
+    mrp_rupees: Optional[float] = None
+    reward_points: Optional[int] = None
+    display_code: Optional[str] = None
+
+
+@router.post("/skus")
+async def create_sku(body: SkuCreate,
+                     user: dict = Depends(require_roles("super_admin", "group_admin", "brand_manager", "operations"))):
+    """Add a SKU through the existing schema with validation, dedupe and brand permissions."""
+    brand_ids = await db.brands.distinct("id")
+    allowed = user_brand_ids(user)
+    existing = await db.skus.find({"brand_id": body.brand_id}, {"stable_key": 1, "name": 1}).to_list(5000)
+    try:
+        doc = RL.build_new_sku(body.model_dump(), brand_ids, allowed, existing)
+    except RL.SkuValidationError as e:
+        raise HTTPException(e.status, e.message)
+    doc["id"] = gen_id()
+    doc["created_at"] = iso()
+    doc["updated_at"] = iso()
+    await db.skus.insert_one(doc)
+    await audit(user, "sku.create", "sku", doc["id"], {"brand_id": doc["brand_id"], "name": doc["name"]})
+    return clean(await db.skus.find_one({"id": doc["id"]}))
 
 
 @router.get("/import-batches")

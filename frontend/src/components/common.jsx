@@ -14,15 +14,17 @@ export function PageHead({ overline, title, desc, actions }) {
   );
 }
 
-export function Kpi({ label, value, sub, accent = "#6D28D9", icon: Icon, testid }) {
+export function Kpi({ label, value, sub, accent = "#6D28D9", icon: Icon, testid, onClick }) {
   return (
-    <div data-testid={testid} className="bg-white rounded-xl border border-slate-200 p-5 hover:shadow-md transition-shadow">
+    <div data-testid={testid} onClick={onClick}
+      className={`bg-white rounded-xl border border-slate-200 p-5 hover:shadow-md transition-shadow ${onClick ? "cursor-pointer hover:border-violet-300" : ""}`}>
       <div className="flex items-center justify-between">
         <span className="uppercase tracking-wider text-[11px] font-semibold text-slate-400">{label}</span>
         {Icon && <span className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: accent + "18", color: accent }}><Icon size={16} /></span>}
       </div>
       <div className="text-2xl font-bold text-slate-900 mt-2 font-head">{value}</div>
       {sub && <div className="text-xs text-slate-500 mt-1">{sub}</div>}
+      {onClick && <div className="text-[10px] text-violet-500 mt-2 font-semibold">View report →</div>}
     </div>
   );
 }

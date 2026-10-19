@@ -3,7 +3,7 @@ import api, { rupees, formatApiError } from "@/lib/api";
 import { useApp } from "@/context/AppContext";
 import { PageHead, Loading, Pill, BrandDot, Empty } from "@/components/common";
 import { toast } from "sonner";
-import { Plus, X } from "lucide-react";
+import { Plus, X, Download } from "lucide-react";
 
 export default function QRCodes() {
   const { selectedBrand, brands } = useApp();
@@ -35,6 +35,17 @@ export default function QRCodes() {
 
   const activate = async (id) => { await api.post(`/qr/batches/${id}/activate`); toast.success("Batch activated"); load(); };
 
+  const exportBatch = async (b) => {
+    try {
+      const res = await api.get(`/qr/batches/${b.id}/export`, { responseType: "blob" });
+      const url = URL.createObjectURL(new Blob([res.data], { type: "text/csv" }));
+      const a = document.createElement("a");
+      a.href = url; a.download = `qr_batch_${b.id}.csv`; a.click();
+      URL.revokeObjectURL(url);
+      toast.success("CSV downloaded");
+    } catch (e) { toast.error(formatApiError(e.response?.data?.detail) || "Export failed"); }
+  };
+
   return (
     <div>
       <PageHead overline="QR Management" title="QR Codes" desc="Each QR maps to one physical unit with a frozen base reward version. Opening a link never consumes a code."
@@ -46,7 +57,10 @@ export default function QRCodes() {
             <div key={b.id} data-testid={`qr-batch-${b.id}`} className="bg-white rounded-xl border border-slate-200 p-5">
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center gap-1.5 text-sm font-semibold text-slate-700"><BrandDot id={b.brand_id} />{b.sku_name}</div>
-                <Pill status={b.status}>{b.status}</Pill>
+                <div className="flex items-center gap-2">
+                  <button data-testid={`qr-export-${b.id}`} onClick={() => exportBatch(b)} title="Download printer-usable CSV" className="text-slate-400 hover:text-violet-600 transition-colors"><Download size={15} /></button>
+                  <Pill status={b.status}>{b.status}</Pill>
+                </div>
               </div>
               <div className="grid grid-cols-3 gap-2 text-center my-4">
                 <div><div className="text-lg font-bold font-head">{b.quantity}</div><div className="text-[10px] text-slate-400 uppercase">Units</div></div>

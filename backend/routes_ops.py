@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from typing import Optional
 from core import (db, get_current_user, require_roles, scope_filter, user_brand_ids,
                   clean, gen_id, iso, audit, hash_password, ROLES)
+import report_logic as RL
 
 router = APIRouter()
 
@@ -186,22 +187,50 @@ async def reconcile_payout(pid: str, outcome: str,
 @router.get("/reports/{rtype}")
 async def report(rtype: str, user: dict = Depends(get_current_user), brand: Optional[str] = None):
     f = scope_filter(user, brand)
+    masked = user.get("role") == "support"
+    cust_f = {}
+    if "brand_id" in f:
+        cust_f["brands"] = f["brand_id"]
     if rtype == "registration":
-        total = await db.customers.count_documents({})
+        customers = await db.customers.find(cust_f).to_list(5000)
+        ids = [c["id"] for c in customers]
+        ledger = await db.ledger_entries.find({**f, "customer_id": {"$in": ids}}).to_list(50000)
+        rows = RL.build_registration_rows(customers, ledger, masked)
         by_brand = []
         for b in await db.brands.find({}).to_list(10):
-            cnt = await db.customers.count_documents({"brands": b["id"]})
-            by_brand.append({"brand": b["name"], "customers": cnt})
-        consented = await db.customers.count_documents({"consent": True})
-        return {"group_customers": total, "consented": consented, "by_brand": by_brand,
-                "note": "A customer engaging multiple brands is ONE group customer; brand counts are not additive."}
+            if cust_f.get("brands") and not (b["id"] == cust_f["brands"] or (isinstance(cust_f["brands"], dict) and b["id"] in cust_f["brands"].get("$in", []))):
+                continue
+            by_brand.append({"brand": b["name"], "customers": sum(1 for c in customers if b["id"] in (c.get("brands") or []))})
+        consented = sum(1 for c in customers if c.get("consent"))
+        return {"group_customers": len(customers), "consented": consented, "by_brand": by_brand,
+                "customers": rows,
+                "note": "A customer engaging multiple brands is ONE group customer; brand counts are not additive. Earned/burned/balance use existing signed-ledger meanings."}
     if rtype == "behaviour":
-        scans = await db.qr_claims.count_documents(f)
-        earned = await db.ledger_entries.aggregate([{"$match": {**f, "points": {"$gt": 0}}}, {"$group": {"_id": None, "s": {"$sum": "$points"}}}]).to_list(1)
-        return {"valid_scans": scans, "points_earned": earned[0]["s"] if earned else 0}
-    if rtype in ("fund_transfer", "upi_transfer"):
+        customers = await db.customers.find(cust_f).to_list(5000)
+        ids = [c["id"] for c in customers]
+        claims = await db.qr_claims.find({**f, "customer_id": {"$in": ids}}).to_list(50000)
+        ledger = await db.ledger_entries.find({**f, "customer_id": {"$in": ids}, "points": {"$gt": 0}}).to_list(50000)
+        plays = await db.game_plays.find({**f, "customer_id": {"$in": ids}}).to_list(50000)
+        rows = RL.build_behaviour_rows(customers, claims, ledger, plays, masked)
+        return {"valid_scans": len(claims),
+                "points_earned": sum(x.get("points", 0) for x in ledger),
+                "customers": rows}
+    if rtype == "fund_transfer":
+        payouts = await db.payouts.find(f).to_list(5000)
+        pids = list({p.get("customer_id") for p in payouts})
+        customers = await db.customers.find({"id": {"$in": pids}}).to_list(5000)
+        rows = RL.build_fund_transfer_rows(customers, payouts, masked)
+        return {"customers": rows,
+                "note": "Customer-wise fund transfer summary (succeeded = disbursed). Transaction-level actions live under UPI Transfer; do not double-count."}
+    if rtype == "upi_transfer":
         rows = await db.payouts.find(f).sort("created_at", -1).to_list(500)
-        return {"rows": [clean(r) for r in rows], "note": "UPI Transfer is a view of the same canonical payout records; do not double-count."}
+        out = []
+        for r in rows:
+            r = clean(r)
+            if masked and r.get("upi"):
+                r["upi"] = "****@****"
+            out.append(r)
+        return {"rows": out, "note": "UPI Transfer is the transaction-level view of the same canonical payout records; do not double-count."}
     if rtype == "gaming":
         plays = await db.game_plays.count_documents(f)
         wins = await db.game_plays.count_documents({**f, "won": True})

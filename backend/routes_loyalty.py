@@ -1,5 +1,7 @@
 """QR + claim engine, ledger/passbook, customers, schemes, games, feedback."""
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
+import report_logic as RL
 from pydantic import BaseModel
 from typing import Optional, List
 from datetime import datetime
@@ -117,6 +119,21 @@ async def activate_batch(batch_id: str,
 async def batch_tokens(batch_id: str, user: dict = Depends(get_current_user)):
     rows = await db.qr_tokens.find({"batch_id": batch_id}).limit(100).to_list(100)
     return [clean(r) for r in rows]
+
+
+@router.get("/qr/batches/{batch_id}/export")
+async def export_batch(batch_id: str, user: dict = Depends(get_current_user)):
+    """Download an ALREADY-generated batch as printer-usable CSV. Issues/generates nothing."""
+    batch = await db.qr_batches.find_one({"id": batch_id})
+    if not batch:
+        raise HTTPException(404, "Batch not found")
+    allowed = user_brand_ids(user)
+    if allowed is not None and batch["brand_id"] not in allowed:
+        raise HTTPException(403, "You are not authorized for this brand")
+    tokens = await db.qr_tokens.find({"batch_id": batch_id}).to_list(10000)
+    csv_text = RL.tokens_to_csv(batch, tokens)
+    return Response(content=csv_text, media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="qr_batch_{batch_id}.csv"'})
 
 
 @router.get("/qr/resolve/{token}")
