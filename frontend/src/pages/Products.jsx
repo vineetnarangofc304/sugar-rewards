@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Search, X, AlertTriangle, RefreshCw, Plus } from "lucide-react";
 
 export default function Products() {
-  const { selectedBrand } = useApp();
+  const { selectedBrand, brands } = useApp();
   const [data, setData] = useState(null);
   const [facets, setFacets] = useState({ categories: [] });
   const [search, setSearch] = useState("");
@@ -15,6 +15,8 @@ export default function Products() {
   const [page, setPage] = useState(1);
   const [edit, setEdit] = useState(null);
   const [batches, setBatches] = useState([]);
+  const [showAdd, setShowAdd] = useState(false);
+  const [addForm, setAddForm] = useState({ brand_id: "", name: "", category: "", mrp_rupees: "", reward_points: "" });
 
   const load = useCallback(() => {
     const p = new URLSearchParams();

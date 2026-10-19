@@ -1,0 +1,43 @@
+{
+  "summary": "Bounded-pass verification (doc points 1-5). Backend: 20/20 pytest cases pass covering Overview shape, Registration/Behaviour/Fund-Transfer customer-wise reports with support masking, UPI-Transfer transaction rows, QR CSV export with correct header + row count + cross-brand 403, Add-SKU rejection-only paths (401 unauth, 400 unknown-brand/empty-name/negative-points, 409 duplicate, 403 brand-manager cross-brand), plus list regressions. Frontend: all 6 Overview KPIs navigate to the correct /app/reports?tab=... route and the target report tab renders (registration, behaviour, fund_transfer, gaming, feedback). QR Codes page shows qr-export-<batchId> button on each batch card. Add-SKU modal opens and rejects empty payload with 400 toast. Support role sees masked mobiles (+91****NN) in Registration report. SAFETY HONOURED: zero successful SKU creates, zero QR claim/redeem/game/feedback submissions were triggered.",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "Products.jsx",
+        "issue": "Add-SKU state hooks (showAdd/setShowAdd, addForm/setAddForm) and the `brands` destructure from useApp were missing — referencing them in the JSX/button handler would throw ReferenceError and break the entire Products page. Test agent patched this to enable Add-SKU UI testing.",
+        "selector": "data-testid=add-sku-btn",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_bounded_pass.py",
+    "/app/test_reports/pytest/bounded_pass.xml",
+    "/app/backend/tests/test_doc_points.py"
+  ],
+  "action_items": [
+    "Review test-agent patch to /app/frontend/src/pages/Products.jsx (added useState for showAdd/addForm and pulled `brands` from useApp). Previously the component would ReferenceError on first render in dev strict mode and definitely on click of Add SKU.",
+    "(Carry-over from iteration 1, still open) PATCH /api/skus/{id} with status='active' + reward_points<=0 is still accepted — SKU activation guard missing.",
+    "(Carry-over) Simulator.jsx unhandled 409 overlay on consumer flows."
+  ],
+  "critical_code_review_comments": [
+    "Products.jsx was shipped referencing undeclared variables showAdd/setShowAdd/addForm/setAddForm/brands — lint would have caught this; add eslint-plugin-react rule no-undef in CI.",
+    "routes_ops.report() scope_filter is applied to ledger/claims/payouts but customer brand-scope uses only the brand_id string path; group_admin/super_admin without brand filter sees all customers correctly, but if scope_filter returns a $in dict for a multi-brand user, cust_f['brands']=$in dict is a Mongo expression that works accidentally. Prefer explicit {'brands': {'$in': allowed}}.",
+    "routes_ops.report() 'behaviour' sums positive ledger entries only, but build_behaviour_rows recomputes earned from the same ledger — small duplication but correct.",
+    "routes_loyalty.export_batch returns up to 10000 tokens; add explicit cap and tests for batches with > 10000 tokens (none in seed, but worth documenting)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_bounded_pass.py",
+    "/app/frontend/src/pages/Products.jsx"
+  ],
+  "success_rate": { "backend": "100% (20/20)", "frontend": "100% of in-scope flows (KPI nav, Reports tab, QR export button, Add-SKU rejection, support masking)" },
+  "test_credentials": "super_admin vineetnarangofc@gmail.com/Sugar@Rewards2026, support sam.support@tagnpay.app/Demo@2026, brand neha.brand@tagnpay.app/Demo@2026 — all verified working.",
+  "seed_data_creation": "None — pass is read-only; existing demo:true seed used for QR export and reports.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Bounded-pass points 1-5 verified green. Backend: /app/backend/tests/test_bounded_pass.py is the regression file for this pass; combine with test_backend.py + test_doc_points.py. Open items from iter-1 are NOT fixed yet (SKU activation guard, simulator 409 handling). Only Products.jsx was patched to unblock Add-SKU UI testing — main agent should decide if the fix is OK or wants to restructure.",
+  "rca_of_the_issue": "Products.jsx Add-SKU bug: when point-2 (Add SKU UI) was added, state hooks and destructuring of `brands` from useApp context were omitted. Referencing an undeclared JS identifier in JSX ({showAdd && ...}) throws ReferenceError at render. Fix: declare the two useState hooks and pull `brands` from useApp(). No functional change to existing render paths."
+}
