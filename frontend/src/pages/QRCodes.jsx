@@ -35,15 +35,26 @@ export default function QRCodes() {
 
   const activate = async (id) => { await api.post(`/qr/batches/${id}/activate`); toast.success("Batch activated"); load(); };
 
+  const [exporting, setExporting] = useState(null);
   const exportBatch = async (b) => {
+    if (exporting) return;
+    setExporting(b.id);
     try {
       const res = await api.get(`/qr/batches/${b.id}/export`, { responseType: "blob" });
+      const rows = parseInt(res.headers["x-row-count"] ?? "-1", 10);
+      if (rows !== b.quantity) throw new Error(`Row count mismatch: expected ${b.quantity}, received ${rows}. File not saved.`);
       const url = URL.createObjectURL(new Blob([res.data], { type: "text/csv" }));
       const a = document.createElement("a");
       a.href = url; a.download = `qr_batch_${b.id}.csv`; a.click();
       URL.revokeObjectURL(url);
-      toast.success("CSV downloaded");
-    } catch (e) { toast.error(formatApiError(e.response?.data?.detail) || "Export failed"); }
+      toast.success(`CSV downloaded · ${rows} of ${b.quantity} codes`);
+    } catch (e) {
+      let msg = e.message;
+      if (e.response?.data instanceof Blob) {
+        try { msg = formatApiError(JSON.parse(await e.response.data.text()).detail); } catch { /* keep msg */ }
+      }
+      toast.error(msg || "Export failed");
+    } finally { setExporting(null); }
   };
 
   return (
@@ -58,7 +69,7 @@ export default function QRCodes() {
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center gap-1.5 text-sm font-semibold text-slate-700"><BrandDot id={b.brand_id} />{b.sku_name}</div>
                 <div className="flex items-center gap-2">
-                  <button data-testid={`qr-export-${b.id}`} onClick={() => exportBatch(b)} title="Download printer-usable CSV" className="text-slate-400 hover:text-violet-600 transition-colors"><Download size={15} /></button>
+                  <button data-testid={`qr-export-${b.id}`} disabled={exporting === b.id} onClick={() => exportBatch(b)} title="Download printer-usable CSV (all codes)" className="flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-violet-600 disabled:opacity-50 transition-colors"><Download size={15} />{exporting === b.id ? "…" : "CSV"}</button>
                   <Pill status={b.status}>{b.status}</Pill>
                 </div>
               </div>

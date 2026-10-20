@@ -4,6 +4,7 @@ from pydantic import BaseModel
 from typing import Optional
 from core import (db, get_current_user, require_roles, scope_filter, user_brand_ids,
                   clean, gen_id, iso, audit, ALL_BRANDS)
+from pymongo.errors import DuplicateKeyError
 import report_logic as RL
 import seed as seedmod
 
@@ -103,30 +104,28 @@ async def update_sku(sku_id: str, body: SkuUpdate,
     return clean(await db.skus.find_one({"id": sku_id}))
 
 
-class SkuCreate(BaseModel):
-    brand_id: str
-    name: str
-    category: Optional[str] = None
-    mrp_rupees: Optional[float] = None
-    reward_points: Optional[int] = None
-    display_code: Optional[str] = None
-
-
 @router.post("/skus")
-async def create_sku(body: SkuCreate,
+async def create_sku(body: dict,
                      user: dict = Depends(require_roles("super_admin", "group_admin", "brand_manager", "operations"))):
-    """Add a SKU through the existing schema with validation, dedupe and brand permissions."""
+    """Add a SKU with strict type validation, per-brand dedupe (name + code) and brand permissions."""
+    for k in ("brand_id", "name", "category", "display_code"):
+        if body.get(k) is not None and not isinstance(body[k], str):
+            raise HTTPException(400, f"{k} must be text")
     brand_ids = await db.brands.distinct("id")
     allowed = user_brand_ids(user)
-    existing = await db.skus.find({"brand_id": body.brand_id}, {"stable_key": 1, "name": 1}).to_list(5000)
+    existing = await db.skus.find({"brand_id": body.get("brand_id")},
+                                  {"stable_key": 1, "name": 1, "display_code": 1}).to_list(None)
     try:
-        doc = RL.build_new_sku(body.model_dump(), brand_ids, allowed, existing)
+        doc = RL.build_new_sku(body, brand_ids, allowed, existing)
     except RL.SkuValidationError as e:
         raise HTTPException(e.status, e.message)
     doc["id"] = gen_id()
     doc["created_at"] = iso()
     doc["updated_at"] = iso()
-    await db.skus.insert_one(doc)
+    try:
+        await db.skus.insert_one(doc)
+    except DuplicateKeyError:
+        raise HTTPException(409, f"A SKU named '{doc['name']}' already exists for this brand")
     await audit(user, "sku.create", "sku", doc["id"], {"brand_id": doc["brand_id"], "name": doc["name"]})
     return clean(await db.skus.find_one({"id": doc["id"]}))
 

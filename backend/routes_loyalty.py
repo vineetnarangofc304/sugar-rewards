@@ -130,10 +130,17 @@ async def export_batch(batch_id: str, user: dict = Depends(get_current_user)):
     allowed = user_brand_ids(user)
     if allowed is not None and batch["brand_id"] not in allowed:
         raise HTTPException(403, "You are not authorized for this brand")
-    tokens = await db.qr_tokens.find({"batch_id": batch_id}).to_list(10000)
-    csv_text = RL.tokens_to_csv(batch, tokens)
-    return Response(content=csv_text, media_type="text/csv",
-                    headers={"Content-Disposition": f'attachment; filename="qr_batch_{batch_id}.csv"'})
+    tokens = await db.qr_tokens.find({"batch_id": batch_id}).sort([("created_at", 1), ("_id", 1)]).to_list(None)
+    expected = batch.get("quantity", 0)
+    if len(tokens) != expected:
+        raise HTTPException(409, f"Export integrity check failed: batch has {expected} units but {len(tokens)} codes were found. Nothing was exported.")
+    sku = await db.skus.find_one({"id": batch.get("sku_id")}) or {}
+    csv_text = "\ufeff" + RL.tokens_to_csv(batch, tokens, sku.get("display_code", ""))
+    await audit(user, "qr.batch.export", "qr_batch", batch_id, {"rows": len(tokens)})
+    return Response(content=csv_text, media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="qr_batch_{batch_id}.csv"',
+                             "X-Row-Count": str(len(tokens)), "X-Expected-Count": str(expected),
+                             "Access-Control-Expose-Headers": "X-Row-Count, X-Expected-Count, Content-Disposition"})
 
 
 @router.get("/qr/resolve/{token}")

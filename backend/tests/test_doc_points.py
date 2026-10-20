@@ -73,7 +73,8 @@ def test_registration_rows():
     rows = R.build_registration_rows(CUSTS, LEDGER, masked=False)
     r1 = next(r for r in rows if r["customer_id"] == "c1")
     assert r1["name"] == "Aisha Khan" and r1["mobile"] == "+919812345678"
-    assert r1["registration_brand"] == "brownsugar" and r1["city"] == "Mumbai"
+    assert r1["registration_brand"] is None and r1["registration_brand_status"] == "pending_definition"
+    assert r1["brands_joined"] == ["brownsugar"] and r1["city"] == "Mumbai"
     assert (r1["total_earned"], r1["total_burned"], r1["balance"]) == (30, 25, 5)
     ok("registration: name/mobile/brand/city/earned/burned/balance present")
 
@@ -155,7 +156,7 @@ def test_qr_csv():
     tokens = [{"token": "QR-1", "batch_id": "b1", "brand_id": "brownsugar", "base_reward_points": 20, "status": "active", "claimed_at": ""}]
     csvtext = R.tokens_to_csv(batch, tokens)
     lines = csvtext.strip().splitlines()
-    assert lines[0].startswith("token,batch_id,brand_id,sku_name")
+    assert lines[0].startswith("serial_no,qr_payload,claim_message,batch_id,brand_id")
     assert "QR-1" in lines[1] and "Glow Serum" in lines[1]
     assert len(lines) == 2, "export reflects EXISTING tokens only, generates none"
     ok("QR export: printer-usable CSV of existing tokens (no generation)")

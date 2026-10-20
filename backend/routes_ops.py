@@ -14,8 +14,9 @@ router = APIRouter()
 @router.get("/overview")
 async def overview(user: dict = Depends(get_current_user), brand: Optional[str] = None):
     f = scope_filter(user, brand)
-    members = await db.customers.count_documents({"brands": f["brand_id"]} if "brand_id" in f and isinstance(f["brand_id"], str) else {})
-    earn = await db.ledger_entries.aggregate([{"$match": {**f, "points": {"$gt": 0}}},
+    members = await db.customers.count_documents({"brands": f["brand_id"]} if "brand_id" in f else {})
+    issued_match = {**f, "type": {"$in": list(RL.ISSUANCE_TYPES)}, "points": {"$gt": 0}}
+    earn = await db.ledger_entries.aggregate([{"$match": issued_match},
                                               {"$group": {"_id": None, "s": {"$sum": "$points"}}}]).to_list(1)
     redeemed = await db.redemptions.aggregate([{"$match": {**f, "status": "succeeded"}},
                                                {"$group": {"_id": None, "s": {"$sum": "$amount_paise"}}}]).to_list(1)
@@ -30,7 +31,7 @@ async def overview(user: dict = Depends(get_current_user), brand: Optional[str] 
         trend[d] = trend.get(d, 0) + 1
     trend_list = [{"date": k, "scans": v} for k, v in sorted(trend.items())][-14:]
     by_brand = []
-    async for r in db.ledger_entries.aggregate([{"$match": {**f, "points": {"$gt": 0}}},
+    async for r in db.ledger_entries.aggregate([{"$match": issued_match},
                                                 {"$group": {"_id": "$brand_id", "pts": {"$sum": "$points"}}}]):
         by_brand.append({"brand_id": r["_id"], "points": r["pts"]})
     return {
@@ -192,59 +193,72 @@ async def report(rtype: str, user: dict = Depends(get_current_user), brand: Opti
     if "brand_id" in f:
         cust_f["brands"] = f["brand_id"]
     if rtype == "registration":
-        customers = await db.customers.find(cust_f).to_list(5000)
+        customers = await db.customers.find(cust_f).to_list(None)
         ids = [c["id"] for c in customers]
-        ledger = await db.ledger_entries.find({**f, "customer_id": {"$in": ids}}).to_list(50000)
+        ledger = await db.ledger_entries.find({**f, "customer_id": {"$in": ids}}).to_list(None)
         rows = RL.build_registration_rows(customers, ledger, masked)
         by_brand = []
-        for b in await db.brands.find({}).to_list(10):
+        for b in await db.brands.find({}).to_list(None):
             if cust_f.get("brands") and not (b["id"] == cust_f["brands"] or (isinstance(cust_f["brands"], dict) and b["id"] in cust_f["brands"].get("$in", []))):
                 continue
             by_brand.append({"brand": b["name"], "customers": sum(1 for c in customers if b["id"] in (c.get("brands") or []))})
         consented = sum(1 for c in customers if c.get("consent"))
         return {"group_customers": len(customers), "consented": consented, "by_brand": by_brand,
-                "customers": rows,
-                "note": "A customer engaging multiple brands is ONE group customer; brand counts are not additive. Earned/burned/balance use existing signed-ledger meanings."}
+                "customers": rows, "registration_brand_status": RL.REGISTRATION_BRAND_STATUS,
+                "note": "A customer engaging multiple brands is ONE group customer; brand counts are not additive. "
+                        "'Registered from brand' awaits client definition, so all brands joined are shown instead. "
+                        "Earned/burned/balance use signed-ledger meanings."}
+    if rtype == "points_issued":
+        ledger = await db.ledger_entries.find({**f, "type": {"$in": list(RL.ISSUANCE_TYPES)}, "points": {"$gt": 0}}).to_list(None)
+        cids = list({e["customer_id"] for e in ledger})
+        customers = await db.customers.find({"id": {"$in": cids}}).to_list(None)
+        rows = RL.build_points_issued_rows(customers, ledger, masked)
+        return {"total_points_issued": sum(r["total_issued"] for r in rows), "customers_count": len(rows),
+                "credit_entries": len(ledger), "customers": rows,
+                "note": "Points issued = scan + scheme bonus + game wins + positive manual adjustments. Released redemption reserves are reversals, not issuance."}
     if rtype == "behaviour":
-        customers = await db.customers.find(cust_f).to_list(5000)
+        customers = await db.customers.find(cust_f).to_list(None)
         ids = [c["id"] for c in customers]
-        claims = await db.qr_claims.find({**f, "customer_id": {"$in": ids}}).to_list(50000)
-        ledger = await db.ledger_entries.find({**f, "customer_id": {"$in": ids}, "points": {"$gt": 0}}).to_list(50000)
-        plays = await db.game_plays.find({**f, "customer_id": {"$in": ids}}).to_list(50000)
+        claims = await db.qr_claims.find({**f, "customer_id": {"$in": ids}}).to_list(None)
+        ledger = await db.ledger_entries.find({**f, "customer_id": {"$in": ids}, "points": {"$gt": 0}}).to_list(None)
+        plays = await db.game_plays.find({**f, "customer_id": {"$in": ids}}).to_list(None)
         rows = RL.build_behaviour_rows(customers, claims, ledger, plays, masked)
         return {"valid_scans": len(claims),
                 "points_earned": sum(x.get("points", 0) for x in ledger),
                 "customers": rows}
     if rtype == "fund_transfer":
-        payouts = await db.payouts.find(f).to_list(5000)
+        payouts = await db.payouts.find(f).to_list(None)
         pids = list({p.get("customer_id") for p in payouts})
-        customers = await db.customers.find({"id": {"$in": pids}}).to_list(5000)
+        customers = await db.customers.find({"id": {"$in": pids}}).to_list(None)
         rows = RL.build_fund_transfer_rows(customers, payouts, masked)
         return {"customers": rows,
                 "note": "Customer-wise fund transfer summary (succeeded = disbursed). Transaction-level actions live under UPI Transfer; do not double-count."}
     if rtype == "upi_transfer":
-        rows = await db.payouts.find(f).sort("created_at", -1).to_list(500)
-        out = []
-        for r in rows:
-            r = clean(r)
-            if masked and r.get("upi"):
-                r["upi"] = "****@****"
-            out.append(r)
-        return {"rows": out, "note": "UPI Transfer is the transaction-level view of the same canonical payout records; do not double-count."}
+        payouts = await db.payouts.find(f).sort("created_at", -1).to_list(None)
+        customers = await db.customers.find({"id": {"$in": list({p.get("customer_id") for p in payouts})}}).to_list(None)
+        return {"rows": RL.build_upi_rows(customers, payouts, masked),
+                "note": "UPI Transfer is the transaction-level view of the same canonical payout records; do not double-count."}
     if rtype == "gaming":
-        plays = await db.game_plays.count_documents(f)
-        wins = await db.game_plays.count_documents({**f, "won": True})
-        pts = await db.game_plays.aggregate([{"$match": f}, {"$group": {"_id": None, "s": {"$sum": "$prize_points"}}}]).to_list(1)
-        return {"plays": plays, "wins": wins, "no_wins": plays - wins, "prize_points": pts[0]["s"] if pts else 0}
+        plays = await db.game_plays.find(f).to_list(None)
+        customers = await db.customers.find({"id": {"$in": list({p.get("customer_id") for p in plays})}}).to_list(None)
+        wins = sum(1 for p in plays if p.get("won"))
+        return {"plays": len(plays), "wins": wins, "no_wins": len(plays) - wins,
+                "prize_points": sum(p.get("prize_points", 0) for p in plays if p.get("won")),
+                "customers": RL.build_gaming_rows(customers, plays, masked)}
     if rtype == "feedback":
-        rows = await db.feedback_responses.find(f).to_list(500)
-        ratings = [r["rating"] for r in rows]
+        rows = await db.feedback_responses.find(f).to_list(None)
+        customers = await db.customers.find({"id": {"$in": list({r.get("customer_id") for r in rows})}}).to_list(None)
+        ratings = [r["rating"] for r in rows if r.get("rating")]
         return {"responses": len(rows), "average": round(sum(ratings) / len(ratings), 2) if ratings else 0,
-                "distribution": {i: sum(1 for r in ratings if r == i) for i in range(1, 6)}}
+                "distribution": {i: sum(1 for r in ratings if r == i) for i in range(1, 6)},
+                "customers": RL.build_feedback_rows(customers, rows, masked)}
     if rtype == "scheme":
-        rows = await db.schemes.find(f).to_list(100)
+        schemes = await db.schemes.find(f).to_list(None)
+        bonus = await db.ledger_entries.find({**f, "type": "scheme_bonus"}).to_list(None)
+        customers = await db.customers.find({"id": {"$in": list({e["customer_id"] for e in bonus})}}).to_list(None)
         return {"schemes": [{"name": s["name"], "used_budget_points": s.get("used_budget_points", 0),
-                             "total_budget_points": s.get("total_budget_points", 0)} for s in rows]}
+                             "total_budget_points": s.get("total_budget_points", 0)} for s in schemes],
+                "customers": RL.build_scheme_customer_rows(customers, bonus, {s["id"]: s["name"] for s in schemes}, masked)}
     raise HTTPException(404, "Unknown report type")
 
 
