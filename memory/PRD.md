@@ -40,3 +40,15 @@ Build an enterprise-grade, production-ready multi-brand loyalty platform "Sugar 
 - Real provider adapters (WhatsApp Business API, payout partner) behind existing interfaces.
 - Audit log viewer UI; CSV exports with filter context + formula-injection guard.
 - Scheme stacking option; game prize inventory; feedback AI sentiment tags.
+
+## 2026-06 — Governing Doc points 1-5 (real Preview DB, iteration_3: 59/59 backend + all UI flows pass)
+- P1 Overview: Points Issued KPI -> new customer-wise "Points Issued" report (scan/scheme/game/adjust; redeem_release excluded; total == Overview card). Members -> Registration list.
+- P2 Add SKU: AddSkuModal (inline validation, busy lock, resets on cancel/reopen); backend strict types, MRP >=0 & <=2dp, points int 0-100000, per-brand name+code dedupe, unique index (brand_id, display_code) for manual SKUs.
+- P3 QR export: full batch (no 10k cap), integrity check (rows == quantity else 409), X-Row-Count headers, serial_no/qr_payload/claim_message/sku_code columns, CSV formula guard, audit event.
+- P4 Registration: name, mobile, city, earn/burn/balance (release nets out reserve), brands joined. **Registration-brand definition PENDING Vineet's answer** — shown as "Pending definition"; nothing chosen or backfilled.
+- P5 All 8 report tabs customer-wise (behaviour, fund transfer, UPI, gaming, feedback, scheme) + client CSV export with filter/timestamp metadata. Support masking kept.
+- Test data: TEST_QA_* SKUs and one DRAFT 1500-unit QR batch created by tests (not activated).
+
+## Open
+- Registration-brand provenance (awaiting client): options = first claimed QR brand / WhatsApp entry keyword / all brands with first-join dates.
+- Brand selector not persisted across reload; QR image/PDF print sheet; report pagination for production volume.

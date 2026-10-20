@@ -220,7 +220,8 @@ async def report(rtype: str, user: dict = Depends(get_current_user), brand: Opti
         customers = await db.customers.find(cust_f).to_list(None)
         ids = [c["id"] for c in customers]
         claims = await db.qr_claims.find({**f, "customer_id": {"$in": ids}}).to_list(None)
-        ledger = await db.ledger_entries.find({**f, "customer_id": {"$in": ids}, "points": {"$gt": 0}}).to_list(None)
+        ledger = await db.ledger_entries.find({**f, "customer_id": {"$in": ids}, "points": {"$gt": 0},
+                                               "type": {"$ne": "redeem_release"}}).to_list(None)
         plays = await db.game_plays.find({**f, "customer_id": {"$in": ids}}).to_list(None)
         rows = RL.build_behaviour_rows(customers, claims, ledger, plays, masked)
         return {"valid_scans": len(claims),

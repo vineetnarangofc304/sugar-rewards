@@ -46,6 +46,11 @@ async def startup():
     await db.customers.create_index("phone")
     await db.qr_tokens.create_index("token", unique=True)
     await db.skus.create_index("stable_key", unique=True)
+    try:
+        await db.skus.create_index([("brand_id", 1), ("display_code", 1)], unique=True,
+                                   partialFilterExpression={"code_status": "manual"})
+    except Exception as e:
+        logging.getLogger(__name__).warning(f"SKU code index not created: {e}")
     await db.ledger_entries.create_index("customer_id")
     await db.payouts.create_index("idempotency_key")
     await seedmod.run_all_seeds()

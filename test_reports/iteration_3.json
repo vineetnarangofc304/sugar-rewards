@@ -1,0 +1,41 @@
+{
+  "summary": "Live preview-DB testing of doc points 1-5. Backend: 59/59 pytest pass (new tests/test_doc_points_live.py 50 cases + updated test_bounded_pass.py 20; offline test_doc_points.py 11/11). Overview points_issued == /reports/points_issued total for ALL (3395), brownsugar (2985), twacha; members == registration rows for ALL (19)/brownsugar (14)/twacha. All 8 reports return customer-wise rows with name+mobile+customer_id; support gets masked mobiles; brand_manager gets 403 for brownsugar filter on every report and only twacha data otherwise. POST /api/skus validation (negative/non-numeric/>2dp MRP, string/float/negative points, short name, unknown brand, bad code -> 400; dup name case/space-insensitive -> 409; dup code -> 409; same name other brand -> 200; valid -> draft with mrp_paise) all correct; concurrent 4x identical POST -> exactly one SKU (repeated 4 runs); concurrent same display_code with different names -> one SKU. QR export: existing 6 batches export row count == quantity, correct 10-col header, X-Row-Count/X-Expected-Count headers; draft 1500 batch exported 1500 unique inactive codes, repeated export identical (no generation); quantity 5001 rejected; brand_manager 403 on foreign batch. Frontend: KPI Points Issued -> /app/reports?tab=points_issued (3,395 matches), KPI Members -> registration (19 rows, 'Pending definition' column); brand filter brownsugar parity in UI (2,985/14); all 8 report tabs render table + row count and Export CSV downloads file with 4 '#' metadata lines + header. Add SKU modal: inline errors for name/mrp/points (incl 'abc'), Cancel resets form on reopen, double-click created exactly 1 SKU, success closes modal and list refreshes, duplicate shows add-sku-error 409 message. QR CSV button downloads and toasts '1500 of 1500 codes'. Support UI shows masked mobiles; BM sees only TWACHA. Regression pages (overview, products, customers, reports, qr, simulator) load with zero page errors.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/reports/registration (and behaviour points_earned)", "issue": "total_earned counts redeem_release (+) entries and total_burned counts the matching redeem_reserve (-) even when the reservation was released. E.g. customer 9311039875: ledger adjust 15+1000+500, game_win 10, redeem_reserve -100, redeem_release +100 -> Registration shows Total earn 1625 / Total burn 100, while Points Issued shows 1525 for the same customer. Released reserve/release pairs should net out (earn 1525, burn 0) so registration 'Total earn' is consistent with the Points Issued definition."},
+      {"endpoint": "POST /api/skus (report_logic.build_new_sku auto code)", "issue": "Auto-generated display_code can end with a trailing hyphen: base is stripped of '-' BEFORE truncation to 16 chars, e.g. name 'TEST_QA_UI Glow 523512' -> code 'TEST-QA-UI-GLOW-'. Fix: re.sub(...)[:16].strip('-')."},
+      {"endpoint": "POST /api/skus", "issue": "MRP > 10,000,000 returns message 'MRP cannot be negative' (misleading); split into separate 'MRP is too large' message."},
+      {"endpoint": "POST /api/skus", "issue": "Duplicate display_code protection relies only on read-then-insert (no unique index on brand_id+display_code); concurrent tests passed, but add a partial unique index to guarantee it under multi-worker deployments."},
+      {"endpoint": "report_logic.mask_mobile", "issue": "Masking inconsistent by format: '+919986883133' -> '+91****33' but '9311039875' -> '931****75' (reveals 3 subscriber digits). Normalize phone before masking."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Products page stats cards", "issue": "Header shows 'Products / SKUs (159)' but stat cards still show 'Total rows 147', 'Created 0' - manually added SKUs not reflected in import summary cards (label ambiguity).", "selector": "Products stat cards", "priority": "LOW"},
+      {"component": "Products MRP column", "issue": "MRP 499.50 renders as '₹499.5' - format to 2 decimals.", "selector": "products table MRP cell", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Global brand selector", "issues": ["Selected brand resets to 'All Brands' on full page reload/direct navigation (not persisted)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_doc_points_live.py", "/app/backend/tests/test_bounded_pass.py", "/app/backend/tests/test_doc_points.py", "/app/test_reports/pytest/pytest_iter3.xml"],
+  "action_items": [
+    "Net out redeem_reserve/redeem_release pairs in build_registration_rows (and behaviour points_earned) so Total earn/burn match the Points Issued definition.",
+    "Fix auto SKU code trailing hyphen: truncate then strip('-') in build_new_sku.",
+    "Separate error message for MRP too large.",
+    "Optional: add unique index on (brand_id, display_code) for skus; normalize phone before masking; format MRP to 2 decimals; update Products stat cards to include manual SKUs."
+  ],
+  "critical_code_review_comments": [
+    "routes_ops.report registration: by_brand filter logic is convoluted (isinstance dict check on cust_f['brands']) - works but should use the allowed list directly.",
+    "routes_ops.report fetches entire collections with to_list(None) - fine for preview, needs pagination/aggregation for production volume.",
+    "QR export sorts by (created_at, _id); all tokens of a batch share created_at, so order relies on ObjectId - OK but serial_no is not persisted, so re-export of a partially-claimed batch keeps order only while _id order holds (fine)."
+  ],
+  "updated_files": ["/app/backend/tests/test_bounded_pass.py (QR header + full row count + registration_brand pending expectations)", "/app/backend/tests/test_doc_points_live.py (new)"],
+  "success_rate": {"backend": "100% (59/59 pytest); 5 minor logic/quality issues", "frontend": "100% of requested flows pass; 2 low-priority UI nits"},
+  "seed_data_creation": "Created SKUs prefixed TEST_QA_ (brownsugar + twacha; e.g. TEST_QA_Serum <RUN>, TEST_QA_Concurrent <RUN>, TEST_QA_Code0-3 <RUN>, TEST_QA_QRSku <RUN>, TEST_QA_UI Glow 523512) and ONE draft QR batch of 1500 units for TEST_QA_QRSku (brownsugar, NOT activated). No claims/rewards/redemptions/payouts/games/feedback/campaigns/deletions/user changes.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_doc_points_live.py tests/test_bounded_pass.py -q (pytest.ini forces -n 2). Each live run creates ~10 TEST_QA_ SKUs and one 1500-unit draft QR batch - avoid running repeatedly or skip test_qr_draft_batch_1500_export_no_truncation. Overview ALL points=3395, members=19 at time of test. Registration brand intentionally 'Pending definition'."
+}

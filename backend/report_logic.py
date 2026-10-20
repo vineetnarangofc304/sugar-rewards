@@ -22,14 +22,16 @@ class SkuValidationError(Exception):
 
 def mask_mobile(phone: Optional[str], masked: bool) -> Optional[str]:
     if masked and phone and len(phone) >= 5:
-        return phone[:3] + "****" + phone[-2:]
+        prefix = phone[:3] if phone.startswith("+") else ""
+        return prefix + "****" + phone[-2:]
     return phone
 
 
 def earned_burned_balance(entries):
-    """Signed ledger: earned = positive entries, burned = |negative entries|, balance = net."""
-    earned = sum(e["points"] for e in entries if e.get("points", 0) > 0)
-    burned = -sum(e["points"] for e in entries if e.get("points", 0) < 0)
+    """Signed ledger; a redeem_release reverses its reserve, so it reduces burn instead of adding to earn."""
+    released = sum(e["points"] for e in entries if e.get("type") == "redeem_release" and e.get("points", 0) > 0)
+    earned = sum(e["points"] for e in entries if e.get("points", 0) > 0 and e.get("type") != "redeem_release")
+    burned = -sum(e["points"] for e in entries if e.get("points", 0) < 0) - released
     return earned, burned, earned - burned
 
 
@@ -112,7 +114,7 @@ def build_behaviour_rows(customers, claims, ledger_entries, plays, masked):
     for c in customers:
         cid = c["id"]
         c_claims = claims_by.get(cid, [])
-        earned = sum(x["points"] for x in led_by.get(cid, []) if x.get("points", 0) > 0)
+        earned = sum(x["points"] for x in led_by.get(cid, []) if x.get("points", 0) > 0 and x.get("type") != "redeem_release")
         last = max([x.get("at", "") for x in c_claims] + [""])
         rows.append({
             **_ident(c, masked),
@@ -257,8 +259,10 @@ def build_new_sku(body: dict, brand_ids, allowed_brands, existing_skus):
     if mrp is not None:
         if isinstance(mrp, bool) or not isinstance(mrp, (int, float)) or not math.isfinite(mrp):
             raise SkuValidationError(400, "MRP must be a number")
-        if mrp < 0 or mrp > MAX_MRP_RUPEES:
+        if mrp < 0:
             raise SkuValidationError(400, "MRP cannot be negative")
+        if mrp > MAX_MRP_RUPEES:
+            raise SkuValidationError(400, "MRP is too large")
         if round(mrp * 100) != round(mrp * 100, 6):
             raise SkuValidationError(400, "MRP can have at most 2 decimal places")
     norm = normalize_name(name)
@@ -275,7 +279,7 @@ def build_new_sku(body: dict, brand_ids, allowed_brands, existing_skus):
             raise SkuValidationError(409, f"SKU code '{raw_code}' is already used in this brand")
         code = raw_code
     else:
-        base = re.sub(r"[^A-Z0-9]+", "-", norm).strip("-")[:16] or "SKU"
+        base = re.sub(r"[^A-Z0-9]+", "-", norm).strip("-")[:16].strip("-") or "SKU"
         code, n = base, 2
         while code in codes:
             code = f"{base}-{n}"

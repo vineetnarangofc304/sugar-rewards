@@ -64,7 +64,7 @@ export default function Products() {
 
       {batch && (
         <div className="mb-5 grid grid-cols-2 md:grid-cols-5 gap-3 text-sm">
-          {[["Total rows", batch.total_rows], ["Points pending", batch.points_pending], ["Codes missing", batch.codes_missing], ["Categories to review", batch.categories_needing_review], ["Created", batch.created]].map(([l, v]) => (
+          {[["Workbook import rows", batch.total_rows], ["Points pending", batch.points_pending], ["Codes missing", batch.codes_missing], ["Categories to review", batch.categories_needing_review], ["Created", batch.created]].map(([l, v]) => (
             <div key={l} className="bg-white border border-slate-200 rounded-lg px-3 py-2"><div className="text-[11px] text-slate-400">{l}</div><div className="font-bold text-slate-800">{v}</div></div>
           ))}
         </div>
@@ -98,7 +98,7 @@ export default function Products() {
                   <td className="px-4 py-3 font-medium text-slate-800 max-w-[260px] truncate">{s.name}</td>
                   <td className="px-4 py-3"><BrandDot id={s.brand_id} />{s.brand_id}</td>
                   <td className="px-4 py-3">{s.category || <span className="text-amber-600 inline-flex items-center gap-1"><AlertTriangle size={12} /> needs review</span>}</td>
-                  <td className="px-4 py-3 text-right text-slate-500">{s.mrp_paise ? rupees(s.mrp_paise) : "—"}</td>
+                  <td className="px-4 py-3 text-right text-slate-500">{s.mrp_paise ? `₹${(s.mrp_paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—"}</td>
                   <td className="px-4 py-3 text-right">{s.reward_points == null ? <span className="text-amber-600 font-semibold">NULL</span> : <span className="font-semibold">{s.reward_points}</span>}</td>
                   <td className="px-4 py-3"><Pill status={s.status}>{s.status}</Pill></td>
                   <td className="px-4 py-3 text-right"><button data-testid={`sku-edit-${s.id}`} onClick={() => setEdit({ ...s, _category: "", _approve: false, _activate: false })} className="text-violet-600 text-xs font-semibold hover:underline">Configure</button></td>

@@ -60,6 +60,9 @@ def test_registration_customerwise(tokens):
         for k in ("name", "mobile", "registration_brand", "city",
                   "total_earned", "total_burned", "balance"):
             assert k in row, k
+        assert row["registration_brand"] is None
+        assert row["registration_brand_status"] == "pending_definition"
+        assert isinstance(row["brands_joined"], list)
         assert row["balance"] == row["total_earned"] - row["total_burned"]
 
 
@@ -158,11 +161,9 @@ def test_qr_export_csv(tokens):
     assert r.headers.get("content-type", "").startswith("text/csv")
     assert "attachment" in r.headers.get("content-disposition", "").lower()
     lines = r.text.strip().splitlines()
-    assert lines[0] == "token,batch_id,brand_id,sku_name,base_reward_points,status,claimed_at"
-    # row count equals token count (generates nothing)
-    # the /tokens endpoint caps at 100; use min() as sanity guard
-    if len(tokens_list) < 100:
-        assert len(lines) - 1 == len(tokens_list), (len(lines) - 1, len(tokens_list))
+    assert lines[0].lstrip("\ufeff") == "serial_no,qr_payload,claim_message,batch_id,brand_id,sku_code,sku_name,base_reward_points,status,claimed_at"
+    # row count equals batch quantity (all tokens, no truncation)
+    assert len(lines) - 1 == b["quantity"], (len(lines) - 1, b["quantity"])
 
 
 def test_qr_export_rbac_cross_brand(tokens):
