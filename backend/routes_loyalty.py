@@ -1,4 +1,8 @@
 """QR + claim engine, ledger/passbook, customers, schemes, games, feedback."""
+import asyncio
+import io
+import zipfile
+import segno
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 import report_logic as RL
@@ -121,9 +125,7 @@ async def batch_tokens(batch_id: str, user: dict = Depends(get_current_user)):
     return [clean(r) for r in rows]
 
 
-@router.get("/qr/batches/{batch_id}/export")
-async def export_batch(batch_id: str, user: dict = Depends(get_current_user)):
-    """Download an ALREADY-generated batch as printer-usable CSV. Issues/generates nothing."""
+async def _export_tokens(batch_id: str, user: dict):
     batch = await db.qr_batches.find_one({"id": batch_id})
     if not batch:
         raise HTTPException(404, "Batch not found")
@@ -135,12 +137,45 @@ async def export_batch(batch_id: str, user: dict = Depends(get_current_user)):
     if len(tokens) != expected:
         raise HTTPException(409, f"Export integrity check failed: batch has {expected} units but {len(tokens)} codes were found. Nothing was exported.")
     sku = await db.skus.find_one({"id": batch.get("sku_id")}) or {}
-    csv_text = "\ufeff" + RL.tokens_to_csv(batch, tokens, sku.get("display_code", ""))
-    await audit(user, "qr.batch.export", "qr_batch", batch_id, {"rows": len(tokens)})
+    return batch, tokens, sku.get("display_code", "")
+
+
+def _count_headers(n, expected, filename):
+    return {"Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Row-Count": str(n), "X-Expected-Count": str(expected),
+            "Access-Control-Expose-Headers": "X-Row-Count, X-Expected-Count, Content-Disposition"}
+
+
+@router.get("/qr/batches/{batch_id}/export")
+async def export_batch(batch_id: str, user: dict = Depends(get_current_user)):
+    """Download an ALREADY-generated batch as printer-usable CSV. Issues/generates nothing."""
+    batch, tokens, sku_code = await _export_tokens(batch_id, user)
+    csv_text = "\ufeff" + RL.tokens_to_csv(batch, tokens, sku_code)
+    await audit(user, "qr.batch.export", "qr_batch", batch_id, {"rows": len(tokens), "format": "csv"})
     return Response(content=csv_text, media_type="text/csv; charset=utf-8",
-                    headers={"Content-Disposition": f'attachment; filename="qr_batch_{batch_id}.csv"',
-                             "X-Row-Count": str(len(tokens)), "X-Expected-Count": str(expected),
-                             "Access-Control-Expose-Headers": "X-Row-Count, X-Expected-Count, Content-Disposition"})
+                    headers=_count_headers(len(tokens), batch["quantity"], f"qr_batch_{batch_id}.csv"))
+
+
+def _build_qr_zip(batch, tokens, sku_code) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        width = len(str(len(tokens)))
+        for i, t in enumerate(tokens, 1):
+            img = io.BytesIO()
+            segno.make(t["token"], error="m").save(img, kind="png", scale=10, border=4)
+            z.writestr(f"{str(i).zfill(width)}_{t['token']}.png", img.getvalue())
+        z.writestr("manifest.csv", "\ufeff" + RL.tokens_to_csv(batch, tokens, sku_code))
+    return buf.getvalue()
+
+
+@router.get("/qr/batches/{batch_id}/export-images")
+async def export_batch_images(batch_id: str, user: dict = Depends(get_current_user)):
+    """ZIP of one PNG QR image per EXISTING code + manifest.csv. Issues/generates no new codes."""
+    batch, tokens, sku_code = await _export_tokens(batch_id, user)
+    data = await asyncio.to_thread(_build_qr_zip, batch, tokens, sku_code)
+    await audit(user, "qr.batch.export", "qr_batch", batch_id, {"rows": len(tokens), "format": "png_zip"})
+    return Response(content=data, media_type="application/zip",
+                    headers=_count_headers(len(tokens), batch["quantity"], f"qr_batch_{batch_id}_images.zip"))
 
 
 @router.get("/qr/resolve/{token}")

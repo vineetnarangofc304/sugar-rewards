@@ -51,4 +51,7 @@ Build an enterprise-grade, production-ready multi-brand loyalty platform "Sugar 
 
 ## Open
 - Registration-brand provenance (awaiting client): options = first claimed QR brand / WhatsApp entry keyword / all brands with first-join dates.
-- Brand selector not persisted across reload; QR image/PDF print sheet; report pagination for production volume.
+- Brand selector not persisted across reload; report pagination for production volume.
+
+## 2026-10-22 — Doc point 3 completed (QR images)
+- GET /api/qr/batches/{id}/export-images: ZIP with one PNG QR per existing code (segno, 330px, ECC M) + manifest.csv; same integrity check / brand 403 / audit as CSV. UI "PNG" button per batch (qr-export-images-<id>). Verified 1500/1500 + 50/50 via curl & UI.
