@@ -12,6 +12,7 @@ import Brands from "@/pages/Brands";
 import Products from "@/pages/Products";
 import QRCodes from "@/pages/QRCodes";
 import Customers from "@/pages/Customers";
+import Rewards from "@/pages/Rewards";
 import WhatsApp from "@/pages/WhatsApp";
 import Schemes from "@/pages/Schemes";
 import Games from "@/pages/Games";
@@ -49,6 +50,7 @@ function App() {
             <Route path="/app/games" element={<Protected><Games /></Protected>} />
             <Route path="/app/feedback" element={<Protected><Feedback /></Protected>} />
             <Route path="/app/campaigns" element={<Protected><Campaigns /></Protected>} />
+            <Route path="/app/rewards" element={<Protected><Rewards /></Protected>} />
             <Route path="/app/redemptions" element={<Protected><Redemptions /></Protected>} />
             <Route path="/app/reports" element={<Protected><Reports /></Protected>} />
             <Route path="/app/team" element={<Protected><Team /></Protected>} />

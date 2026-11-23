@@ -303,15 +303,20 @@ def csv_safe(v):
 
 
 QR_CSV_HEADER = ["serial_no", "qr_payload", "claim_message", "batch_id", "brand_id", "sku_code", "sku_name",
-                 "base_reward_points", "status", "claimed_at"]
+                 "base_reward_points", "status", "claimed_at", "token"]
 
 
-def tokens_to_csv(batch: dict, tokens, sku_code: str = "") -> str:
+def qr_payload(token: str, wa_number: str = "") -> str:
+    """What the printed QR encodes: a WhatsApp click-to-chat link when a bot number is set, else the raw token."""
+    return f"https://wa.me/{wa_number}?text=CLAIM%20{token}" if wa_number else token
+
+
+def tokens_to_csv(batch: dict, tokens, sku_code: str = "", wa_number: str = "") -> str:
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(QR_CSV_HEADER)
     for i, t in enumerate(tokens, 1):
-        w.writerow([i, t.get("token"), f"CLAIM {t.get('token')}", t.get("batch_id"), t.get("brand_id"),
+        w.writerow([i, qr_payload(t.get("token"), wa_number), f"CLAIM {t.get('token')}", t.get("batch_id"), t.get("brand_id"),
                     csv_safe(sku_code), csv_safe(batch.get("sku_name", "")), t.get("base_reward_points"),
-                    t.get("status"), t.get("claimed_at") or ""])
+                    t.get("status"), t.get("claimed_at") or "", t.get("token")])
     return buf.getvalue()

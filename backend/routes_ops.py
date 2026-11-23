@@ -6,6 +6,7 @@ from typing import Optional
 from core import (db, get_current_user, require_roles, scope_filter, user_brand_ids,
                   clean, gen_id, iso, audit, hash_password, ROLES)
 import report_logic as RL
+import wa_bot
 
 router = APIRouter()
 
@@ -167,19 +168,10 @@ async def reconcile_payout(pid: str, outcome: str,
         raise HTTPException(404, "Payout not found")
     if p["status"] in ("succeeded", "failed", "reversed"):
         raise HTTPException(409, f"Payout is already in terminal state '{p['status']}'; cannot reconcile again")
-    red = await db.redemptions.find_one({"id": p["redemption_id"]})
-    if outcome == "succeeded":
-        await db.payouts.update_one({"id": pid}, {"$set": {"status": "succeeded", "utr": "UTR" + gen_id()[:10].upper()}})
-        await db.redemptions.update_one({"id": p["redemption_id"]}, {"$set": {"status": "succeeded"}})
-        await db.ledger_entries.insert_one({"id": gen_id(), "customer_id": p["customer_id"], "brand_id": p["brand_id"],
-            "type": "redeem_complete", "points": 0, "ref_type": "redemption", "ref_id": p["redemption_id"],
-            "reason": "Payout succeeded", "demo": False, "at": iso()})
-    elif outcome == "failed":
-        await db.payouts.update_one({"id": pid}, {"$set": {"status": "failed"}})
-        await db.redemptions.update_one({"id": p["redemption_id"]}, {"$set": {"status": "failed"}})
-        await db.ledger_entries.insert_one({"id": gen_id(), "customer_id": p["customer_id"], "brand_id": p["brand_id"],
-            "type": "redeem_release", "points": red["points"], "ref_type": "redemption", "ref_id": p["redemption_id"],
-            "reason": "Payout failed - points released", "demo": False, "at": iso()})
+    if outcome not in ("succeeded", "failed"):
+        raise HTTPException(400, "Outcome must be succeeded or failed")
+    if not await wa_bot.finalize_payout(pid, outcome):
+        raise HTTPException(409, "Payout was finalized concurrently")
     await audit(user, "payout.reconcile", "payout", pid, {"outcome": outcome})
     return {"ok": True, "status": outcome}
 

@@ -137,7 +137,8 @@ async def _export_tokens(batch_id: str, user: dict):
     if len(tokens) != expected:
         raise HTTPException(409, f"Export integrity check failed: batch has {expected} units but {len(tokens)} codes were found. Nothing was exported.")
     sku = await db.skus.find_one({"id": batch.get("sku_id")}) or {}
-    return batch, tokens, sku.get("display_code", "")
+    wa = await db.settings.find_one({"id": "wa_bot"}) or {}
+    return batch, tokens, sku.get("display_code", ""), wa.get("sender_number", "")
 
 
 def _count_headers(n, expected, filename):
@@ -149,30 +150,30 @@ def _count_headers(n, expected, filename):
 @router.get("/qr/batches/{batch_id}/export")
 async def export_batch(batch_id: str, user: dict = Depends(get_current_user)):
     """Download an ALREADY-generated batch as printer-usable CSV. Issues/generates nothing."""
-    batch, tokens, sku_code = await _export_tokens(batch_id, user)
-    csv_text = "\ufeff" + RL.tokens_to_csv(batch, tokens, sku_code)
+    batch, tokens, sku_code, wa = await _export_tokens(batch_id, user)
+    csv_text = "\ufeff" + RL.tokens_to_csv(batch, tokens, sku_code, wa)
     await audit(user, "qr.batch.export", "qr_batch", batch_id, {"rows": len(tokens), "format": "csv"})
     return Response(content=csv_text, media_type="text/csv; charset=utf-8",
                     headers=_count_headers(len(tokens), batch["quantity"], f"qr_batch_{batch_id}.csv"))
 
 
-def _build_qr_zip(batch, tokens, sku_code) -> bytes:
+def _build_qr_zip(batch, tokens, sku_code, wa="") -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         width = len(str(len(tokens)))
         for i, t in enumerate(tokens, 1):
             img = io.BytesIO()
-            segno.make(t["token"], error="m").save(img, kind="png", scale=10, border=4)
+            segno.make(RL.qr_payload(t["token"], wa), error="m").save(img, kind="png", scale=10, border=4)
             z.writestr(f"{str(i).zfill(width)}_{t['token']}.png", img.getvalue())
-        z.writestr("manifest.csv", "\ufeff" + RL.tokens_to_csv(batch, tokens, sku_code))
+        z.writestr("manifest.csv", "\ufeff" + RL.tokens_to_csv(batch, tokens, sku_code, wa))
     return buf.getvalue()
 
 
 @router.get("/qr/batches/{batch_id}/export-images")
 async def export_batch_images(batch_id: str, user: dict = Depends(get_current_user)):
     """ZIP of one PNG QR image per EXISTING code + manifest.csv. Issues/generates no new codes."""
-    batch, tokens, sku_code = await _export_tokens(batch_id, user)
-    data = await asyncio.to_thread(_build_qr_zip, batch, tokens, sku_code)
+    batch, tokens, sku_code, wa = await _export_tokens(batch_id, user)
+    data = await asyncio.to_thread(_build_qr_zip, batch, tokens, sku_code, wa)
     await audit(user, "qr.batch.export", "qr_batch", batch_id, {"rows": len(tokens), "format": "png_zip"})
     return Response(content=data, media_type="application/zip",
                     headers=_count_headers(len(tokens), batch["quantity"], f"qr_batch_{batch_id}_images.zip"))
@@ -224,17 +225,27 @@ async def claim(body: ClaimBody):
             await db.customers.update_one({"id": customer["id"]}, {"$addToSet": {"brands": t["brand_id"]}})
 
     # atomic claim
-    updated = await db.qr_tokens.find_one_and_update(
-        {"token": body.token, "status": "active"},
-        {"$set": {"status": "claimed", "claimed_by": customer["id"], "claimed_at": iso()}})
-    if not updated:
+    receipt = await credit_token(t, customer)
+    if receipt is None:
         # already claimed
         if t.get("claimed_by") == customer["id"]:
             existing = await db.qr_claims.find_one({"token": body.token, "customer_id": customer["id"]})
             return {"already_claimed": True, "own": True, "receipt": clean(existing) if existing else None,
                     "message": "You already claimed this code. Here is your original receipt."}
         raise HTTPException(409, "This code has already been claimed by another customer")
+    # offer game eligibility
+    game = await db.games.find_one({"$or": [{"brand_id": t["brand_id"]}, {"brand_id": "ALL"}], "enabled": True})
+    return {"ok": True, "customer_id": customer["id"], "receipt": clean(receipt),
+            "game_available": clean(game) if game else None}
 
+
+async def credit_token(t: dict, customer: dict):
+    """Atomic single-winner credit of an active token. Returns receipt, or None if the token was not active."""
+    updated = await db.qr_tokens.find_one_and_update(
+        {"token": t["token"], "status": "active"},
+        {"$set": {"status": "claimed", "claimed_by": customer["id"], "claimed_at": iso()}})
+    if not updated:
+        return None
     sku = await db.skus.find_one({"id": t["sku_id"]})
     base = t["base_reward_points"]
     await post_ledger(customer["id"], t["brand_id"], "earn_scan", base, "qr_claim", t["id"],
@@ -245,15 +256,12 @@ async def claim(body: ClaimBody):
                           applied["id"], f"Scheme: {applied['name']}", demo=t.get("demo", False))
     await db.qr_batches.update_one({"id": t["batch_id"]}, {"$inc": {"claimed": 1}})
     balances = await brand_balances(customer["id"])
-    receipt = {"id": gen_id(), "token": body.token, "customer_id": customer["id"], "brand_id": t["brand_id"],
+    receipt = {"id": gen_id(), "token": t["token"], "customer_id": customer["id"], "brand_id": t["brand_id"],
                "sku_name": sku["name"], "base_points": base, "bonus_points": bonus, "total_points": base + bonus,
                "scheme": breakdown, "balance": balances.get(t["brand_id"], 0),
                "demo": t.get("demo", False), "at": iso()}
     await db.qr_claims.insert_one(dict(receipt))
-    # offer game eligibility
-    game = await db.games.find_one({"$or": [{"brand_id": t["brand_id"]}, {"brand_id": "ALL"}], "enabled": True})
-    return {"ok": True, "customer_id": customer["id"], "receipt": clean(receipt),
-            "game_available": clean(game) if game else None}
+    return receipt
 
 
 # ---------------- Customers / passbook ----------------

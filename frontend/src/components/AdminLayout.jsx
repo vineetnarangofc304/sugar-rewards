@@ -6,7 +6,7 @@ import { TagnPayBadge } from "@/components/common";
 import {
   LayoutDashboard, Building2, Package, QrCode, Users, MessageCircle,
   Sparkles, Gamepad2, Star, Megaphone, Banknote, BarChart3, Shield, Settings,
-  LogOut, ChevronDown, Smartphone,
+  LogOut, ChevronDown, Smartphone, Gift,
 } from "lucide-react";
 
 const NAV = [
@@ -15,11 +15,12 @@ const NAV = [
   { to: "/app/products", label: "Products / SKUs", icon: Package, tid: "products" },
   { to: "/app/qr", label: "QR Codes", icon: QrCode, tid: "qr-codes" },
   { to: "/app/customers", label: "Customers & Passbook", icon: Users, tid: "customers" },
-  { to: "/app/whatsapp", label: "WhatsApp Inbox", icon: MessageCircle, tid: "whatsapp" },
+  { to: "/app/whatsapp", label: "WhatsApp Bot", icon: MessageCircle, tid: "whatsapp" },
   { to: "/app/schemes", label: "Schemes", icon: Sparkles, tid: "schemes" },
   { to: "/app/games", label: "Games", icon: Gamepad2, tid: "games" },
   { to: "/app/feedback", label: "Feedback", icon: Star, tid: "feedback" },
   { to: "/app/campaigns", label: "Campaigns", icon: Megaphone, tid: "campaigns" },
+  { to: "/app/rewards", label: "Rewards & Orders", icon: Gift, tid: "rewards" },
   { to: "/app/redemptions", label: "Redemptions & Payouts", icon: Banknote, tid: "redemptions" },
   { to: "/app/reports", label: "Reports", icon: BarChart3, tid: "reports" },
   { to: "/app/team", label: "Team & Access", icon: Shield, tid: "team" },

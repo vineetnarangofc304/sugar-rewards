@@ -9,7 +9,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 from core import db
 import seed as seedmod
-import routes_auth, routes_catalog, routes_loyalty, routes_ops
+import routes_auth, routes_catalog, routes_loyalty, routes_ops, routes_wa
 
 app = FastAPI(title="Sugar Cosmetics Group Rewards API", description="Powered by TagnPay")
 
@@ -25,6 +25,7 @@ api_router.include_router(routes_auth.router, prefix="/auth", tags=["auth"])
 api_router.include_router(routes_catalog.router, tags=["catalog"])
 api_router.include_router(routes_loyalty.router, tags=["loyalty"])
 api_router.include_router(routes_ops.router, tags=["ops"])
+api_router.include_router(routes_wa.router, tags=["whatsapp"])
 
 app.include_router(api_router)
 
@@ -53,6 +54,10 @@ async def startup():
         logging.getLogger(__name__).warning(f"SKU code index not created: {e}")
     await db.ledger_entries.create_index("customer_id")
     await db.payouts.create_index("idempotency_key")
+    await db.wa_messages.create_index([("phone", 1), ("at", 1)])
+    await db.wa_messages.create_index("mid")
+    await db.wa_sessions.create_index("phone", unique=True)
+    await db.reward_orders.create_index("created_at")
     await seedmod.run_all_seeds()
     logger.info("Startup seed complete")
 
