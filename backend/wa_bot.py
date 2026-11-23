@@ -320,7 +320,7 @@ async def handle_upi(c, t, bid):
         vpa = t.strip()
         if not UPI_RE.match(vpa):
             return c.say("upi_bad_format", buttons=["btn_cancel"])
-        if c.test:
+        if c.test and not P.rzp_test_mode():
             set_state(c, "UPI_CONFIRM", upi=vpa, upi_name="(not verified in test chat)")
             c.raw("Test chat: UPI ID is not verified with RazorpayX here (no fee is charged).")
             return c.say("upi_confirm", upi_id=vpa, upi_holder_name=d.get("upi_name") or "—", points=d["points"], amount=rupees(d["amount_paise"]))
@@ -351,8 +351,8 @@ async def handle_upi(c, t, bid):
         if bid != "btn_confirm":
             return c.say("upi_confirm", upi_id=d["upi"], upi_holder_name=d.get("upi_name") or "—", points=d["points"], amount=rupees(d["amount_paise"]))
         set_state(c, None)
-        if c.test:
-            c.raw("Test chat: no money is sent from the admin test chat. Real members get the payout through RazorpayX.")
+        if c.test and not P.rzp_test_mode():
+            c.raw("Test chat: no money is sent from the admin test chat while RazorpayX uses LIVE keys.")
             return say_menu(c)
         await place_payout(c, d)
 
@@ -369,7 +369,7 @@ async def place_payout(c, d):
     await db.payouts.insert_one({"id": pid, "redemption_id": rid, "customer_id": c.customer["id"], "brand_id": bid,
                                  "amount_paise": d["amount_paise"], "points": d["points"], "upi": d["upi"], "status": "processing",
                                  "utr": None, "idempotency_key": rid, "provider": "razorpayx", "source": "whatsapp",
-                                 "phone": c.phone, "demo": False, "created_at": iso()})
+                                 "phone": c.phone, "demo": c.test, "test": c.test, "created_at": iso()})
     c.say("upi_processing", buttons=[], amount=rupees(d["amount_paise"]))
     try:
         r = await P.rzp_create_payout(d["amount_paise"], d["upi"], d.get("upi_name") or c.customer.get("name"), c.phone, c.customer["id"], rid)
@@ -405,9 +405,9 @@ async def finalize_payout(pid: str, outcome: str, utr: str = None, notify_member
         fresh = await db.payouts.find_one({"id": pid})
         bal = (await brand_balances(p["customer_id"])).get(p["brand_id"], 0)
         if outcome == "succeeded":
-            await notify(p["phone"], "upi_success", amount=rupees(p["amount_paise"]), upi_id=p["upi"], txn_id=fresh.get("utr"), balance=bal)
+            await notify(p["phone"], "upi_success", _test=p.get("test", False), amount=rupees(p["amount_paise"]), upi_id=p["upi"], txn_id=fresh.get("utr"), balance=bal)
         else:
-            await notify(p["phone"], "upi_failed", amount=rupees(p["amount_paise"]), points=red["points"])
+            await notify(p["phone"], "upi_failed", _test=p.get("test", False), amount=rupees(p["amount_paise"]), points=red["points"])
     return True
 
 
@@ -608,14 +608,14 @@ async def handle_inbound(phone, kind, text="", button_id=None, test=False, butto
         return c.out
 
 
-async def notify(phone, key, **v):
-    """Business-initiated message (order/payout updates, reminders) in the member's language."""
-    c = await _load(phone, False)
+async def notify(phone, key, _test=False, **v):
+    """Business-initiated message (order/payout updates, reminders) in the member's language. Test-chat items are only logged."""
+    c = await _load(phone, _test)
     if c.session.get("opted_out"):
         return
     c.say(key, **v)
     for m in c.out:
-        await send_out(phone, m, False)
+        await send_out(phone, m, _test)
 
 
 async def poll_payouts():

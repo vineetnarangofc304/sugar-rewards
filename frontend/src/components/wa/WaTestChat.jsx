@@ -39,7 +39,7 @@ export const WaTestChat = () => {
       <div className="bg-white rounded-xl border border-slate-200 p-6 text-sm text-slate-600 space-y-3">
         <h3 className="font-semibold font-head text-slate-800">Test the bot</h3>
         <p>Runs the real bot logic. Replies show here and are <b>not sent</b> on WhatsApp.</p>
-        <p className="text-amber-700 bg-amber-50 rounded-lg p-3 text-xs">Registrations, QR scans and product orders made here are recorded as real data, marked as test. UPI payouts and UPI checks never run from this chat.</p>
+        <p className="text-amber-700 bg-amber-50 rounded-lg p-3 text-xs">Registrations, QR scans and product orders made here are recorded as real data, marked as test. UPI checks and payouts run here only while RazorpayX uses TEST keys (no real money); with live keys they are skipped.</p>
         <label className="text-xs font-semibold text-slate-600">Test mobile number</label>
         <input data-testid="wa-test-phone" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} placeholder="10-digit number" className="w-full px-3 py-2 rounded-lg border border-slate-200" />
         <p className="text-xs text-slate-400">Try: "hi", "CLAIM &lt;QR code&gt;", "STOP", "START".</p>

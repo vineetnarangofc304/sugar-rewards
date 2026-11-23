@@ -21,6 +21,10 @@ def rzp_configured() -> bool:
     return all(os.environ.get(k) for k in ("RAZORPAYX_KEY_ID", "RAZORPAYX_KEY_SECRET", "RAZORPAYX_ACCOUNT_NUMBER"))
 
 
+def rzp_test_mode() -> bool:
+    return os.environ.get("RAZORPAYX_KEY_ID", "").startswith("rzp_test_")
+
+
 def karix_content(msg: dict) -> dict:
     body = msg["text"][:1024]
     if msg.get("list"):
