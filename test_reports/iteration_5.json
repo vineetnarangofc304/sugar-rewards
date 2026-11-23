@@ -1,0 +1,47 @@
+{
+  "summary": "Tested UPI redemption from start to finish with RazorpayX TEST keys, using only Test Chat and POST /api/wa/test. Karix was never called: every reply for 9000011122 was logged as status 'test'. Exactly 2 new payouts were created, so 3 exist in total, as allowed. Payout #2 4be717a5-687b-4daa-8c90-c0b23f087e49 (pout_U3cnlxxOGfEMOE) was created through the API, then reconciled to failed. Payout #3 7aecf609-02ae-4631-8cf2-b37fa897b6f4 was created by clicking Confirm in the Test Chat UI, then marked success on the Redemptions page. Existing payout 39582e46 (pout_U3ciOMiUAlY2Wg) was not touched and is still processing. All requested behaviour works: the points prompt shows 100..balance at Rs 0.25 a point; 50, abc, balance+1, -100 and 100.5 are rejected; 100 asks for a UPI ID for Rs 25; 'abc' gets the bad-format message; success@razorpay shows the verifying message and then the confirm card (Razorpay Customer / 100 / Rs 25 / Confirm-Change UPI ID-Cancel); Change UPI ID asks again; Cancel leaves the balance unchanged. Confirm gives 'Rs 25 is being processed', writes a -100 redeem_reserve, and creates a processing razorpayx payout with a pout_ id. Reconcile failed adds a +100 redeem_release and logs the upi_failed message as test; a second reconcile returns 409, a bad outcome returns 400, an unknown id returns 404, and an operations user gets 403. Mark success logs upi_success with the Transaction ID and remaining balance (20). At 20 points the bot says 'You need at least 100 points'. With the monthly limit set to Rs 50 the bot shows the limit message (until 01 Dec 2026); at Rs 75 the max is capped at 100 points; the limit was restored to 5000. The webhook returns 401 with no signature and with a bad one. /wa/status shows razorpayx true and razorpayx_webhook_secret false. Regression test_wa_bot.py passes 15/15 after updating 2 old assertions that expected RazorpayX to be off.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/payouts/{pid}/reconcile (provider=razorpayx) + webhook/poll", "issue": "Manual 'failed' only changes our database. It does not check or cancel the payout at RazorpayX. If RazorpayX later processes it, the member gets the money and keeps the points (double pay): poll_payouts only looks at 'processing' rows, and finalize_payout ignores the webhook because the row is already terminal. This applies now to pout_U3cnlxxOGfEMOE (failed with us, still processing at RazorpayX). Fix: for razorpayx payouts, have reconcile call rzp_get_payout first and only allow 'failed' when the provider status is rejected/failed/cancelled/reversed. Also, if a webhook or poll shows processed for a payout we marked failed, flag it as a mismatch for review.", "priority": "HIGH"},
+      {"endpoint": "wa_bot.place_payout exception path", "issue": "Any exception from rzp_create_payout (timeout, network error, 5xx) leads straight to finalize_payout('failed') and returns the points. A payout that timed out may still have been created at RazorpayX, so this can double pay. Fix: on a timeout, network error or 5xx, set the status to 'unknown' or keep it processing, then resolve it through poll (by reference_id) or retry with the same X-Payout-Idempotency key. Only release the points on a clear 4xx rejection.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "finalize_payout", "issue": "A payout.reversed that arrives after succeeded is ignored because succeeded counts as terminal. The points are never released and nothing is flagged."},
+      {"endpoint": "POST /payouts/{pid}/reconcile succeeded", "issue": "Mark success on a razorpayx payout makes up a UTR (UTR+random), which is then sent to the member as the 'Transaction ID'. For razorpayx payouts, use the provider UTR or ask for one."},
+      {"endpoint": "wa_bot.start_upi", "issue": "daily_redeem_cap_points (2000) is applied as a cap per redemption, not summed over the day."},
+      {"endpoint": "wa_bot.place_payout", "issue": "For test-chat payouts, the redemption doc and the redeem_reserve ledger entry are saved with demo=False, while the payout has demo=True/test=True. Test-chat UPI data can therefore show up in real redemption and points reports."},
+      {"endpoint": "upi_ask_points copy", "issue": "When min == max it reads 'between 100 and 100 points'."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Redemptions & Payouts reconcile", "issue": "Mark success / Mark failed act on one click with no confirmation, even for live RazorpayX payouts. A misclick on pout_U3ciOMiUAlY2Wg would close it for good.", "affected_selectors": ["payout-succeed-<id>", "payout-fail-<id>"]}
+    ],
+    "design_issues": [
+      {"screen": "Redemptions & Payouts", "issues": ["The banner 'Provider cash balance: unavailable (sandbox - payout partner not connected)' and the page text 'via sandbox rail' are out of date now that RazorpayX is connected", "The table has no columns for provider, provider_payout_id (pout_), UPI, member/phone or a TEST badge, so you cannot tell test payouts from real ones or match them to the RazorpayX dashboard", "The Brand column shows the raw id 'brownsugar' instead of the brand name", "Created shows only the date, with no time"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_upi_redemption.py", "/app/backend/tests/test_upi_limits.py", "/app/backend/tests/test_wa_bot.py", "/app/test_reports/pytest/upi_redemption.xml", "/app/test_reports/pytest/wa_bot.xml"],
+  "action_items": [
+    "HIGH: For razorpayx payouts, check the provider status before allowing a manual 'failed' reconcile, and flag a later processed webhook/poll on a payout we marked failed",
+    "HIGH: Do not release points when payout creation throws a timeout/network error/5xx; mark it unknown and resolve through poll or an idempotent retry",
+    "Handle payout.reversed after succeeded (release points or flag it)",
+    "Do not make up a UTR when manually marking a razorpayx payout succeeded",
+    "Add a confirmation dialog to Mark success/failed; show the provider, pout id, UPI, phone and a TEST badge in the payouts table; remove the out-of-date sandbox text",
+    "Mark test-chat redemptions and ledger entries as demo=True",
+    "Make daily_redeem_cap_points a real daily total (or rename it)"
+  ],
+  "critical_code_review_comments": [
+    "The 'upi_not_verified' / 3-attempt lock path could not be tested live: test-mode validation reports every VPA as valid. btn_reenter_upi is now handled in the code (it was a bug in iteration 4).",
+    "poll_payouts only runs inside run_reminders (the cron). Without the cron and without a webhook secret, payouts stay 'processing' forever. Make sure the cron is scheduled before go-live, and set RAZORPAYX_WEBHOOK_SECRET.",
+    "Greetings now break out of mid-flow states (iteration 4 issue fixed at route line 542).",
+    "Not reachable: a real RazorpayX processed status (needs a manual action in the dashboard), a valid-signature webhook (no secret set), and the live-key skip path."
+  ],
+  "updated_files": ["/app/backend/tests/test_upi_redemption.py (new)", "/app/backend/tests/test_upi_limits.py (new)", "/app/backend/tests/test_wa_bot.py (updated 2 old assertions: razorpayx is now configured)"],
+  "success_rate": {"backend": "100% (7/7 UPI, 1/1 limits, 15/15 regression); 2 HIGH risks found by code review", "frontend": "100% of tested flows (Test Chat UPI confirm, Redemptions page + Mark success, Conversations)"},
+  "seed_data_creation": "Test number 9000011122 (Priya Sharma, demo) only. 2 RazorpayX TEST payouts of Rs 25: 4be717a5 (pout_U3cnlxxOGfEMOE, reconciled failed, still processing at RazorpayX, so do not mark it processed in the dashboard) and 7aecf609 (marked succeeded, fake UTR). One manual +100 adjustment 'QA test credit' on 9000011122; balance is now 120. upi_limit_rupees was set to 50/75 for a few seconds and restored to 5000. test_wa_bot.py created new 90000xxxxx demo customers and used a few DEMO tokens.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run: cd /app/backend && pytest tests/test_upi_redemption.py -n 0 -p no:randomly -v. CAUTION: every run creates 1 real RazorpayX TEST payout (Rs 25) and needs >=100 points on 9000011122. The RazorpayX test balance was Rs 200, with 3 payouts made so far (Rs 75). test_upi_limits.py creates no payout but changes upi_limit_rupees briefly. Never touch payout 39582e46-3dfe-4ad7-b422-ef168a9b3b9b. Payout UI testids: payout-<id>, payout-succeed-<id>, payout-fail-<id>; WA tabs: wa-tab-test / wa-tab-conversations."
+}

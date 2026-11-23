@@ -103,7 +103,9 @@ class TestJourney:
         assert say(admin, ph, "CLAIM QR-doesnotexist123")[0]["key"] == "qr_invalid"
         assert say(admin, ph, button_id="btn_balance")[0]["key"] == "balance"
         assert say(admin, ph, button_id="btn_redeem")[0]["key"] == "redeem_choose"
-        assert say(admin, ph, button_id="btn_upi")[0]["key"] == "redeem_unavailable"
+        # RazorpayX now configured (test keys): expect min-points or ask-points; cancel without paying
+        assert say(admin, ph, button_id="btn_upi")[0]["key"] in ("redeem_min", "upi_ask_points")
+        say(admin, ph, button_id="btn_cancel")
         assert say(admin, ph, button_id="btn_change_lang")[0]["key"] == "change_language"
         r = say(admin, ph, button_id="lang_ta")
         assert r[0]["key"] == "language_changed" and "தமிழ்" in r[0]["text"] and "மொழி" in r[0]["text"]
@@ -162,7 +164,7 @@ class TestSettings:
         assert r.status_code == 200 and r.json()["delivery_days"] == orig["delivery_days"] + 1
         admin.patch(f"{API}/wa/settings", json={"delivery_days": orig["delivery_days"]})
         st = admin.get(f"{API}/wa/status").json()
-        assert st["live"] is True and st["karix_api_key"] is True and st["razorpayx"] is False
+        assert st["live"] is True and st["karix_api_key"] is True and st["razorpayx"] is True
 
 
 # ---- Rewards + orders ----

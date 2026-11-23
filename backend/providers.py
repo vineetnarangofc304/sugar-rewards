@@ -10,7 +10,9 @@ RZP_URL = "https://api.razorpay.com/v1"
 
 
 class ProviderError(Exception):
-    pass
+    def __init__(self, msg, status=None):
+        super().__init__(msg)
+        self.status = status
 
 
 def karix_configured() -> bool:
@@ -99,8 +101,17 @@ async def rzp_create_payout(amount_paise: int, vpa: str, name: str, phone: str, 
     async with httpx.AsyncClient(timeout=30, auth=_rzp_auth()) as c:
         r = await c.post(f"{RZP_URL}/payouts", json=body, headers={"X-Payout-Idempotency": ref})
     if r.status_code >= 400:
-        raise ProviderError(f"RazorpayX payout HTTP {r.status_code}: {r.text[:300]}")
+        raise ProviderError(f"RazorpayX payout HTTP {r.status_code}: {r.text[:300]}", r.status_code)
     return r.json()
+
+
+async def rzp_find_payout_by_ref(ref: str):
+    async with httpx.AsyncClient(timeout=20, auth=_rzp_auth()) as c:
+        r = await c.get(f"{RZP_URL}/payouts", params={"account_number": os.environ["RAZORPAYX_ACCOUNT_NUMBER"], "reference_id": ref[:40]})
+    if r.status_code >= 400:
+        raise ProviderError(f"RazorpayX payout search HTTP {r.status_code}", r.status_code)
+    items = r.json().get("items") or []
+    return items[0] if items else None
 
 
 async def rzp_get_payout(payout_id: str) -> dict:

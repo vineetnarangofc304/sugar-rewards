@@ -7,6 +7,7 @@ from core import (db, get_current_user, require_roles, scope_filter, user_brand_
                   clean, gen_id, iso, audit, hash_password, ROLES)
 import report_logic as RL
 import wa_bot
+import providers
 
 router = APIRouter()
 
@@ -170,7 +171,20 @@ async def reconcile_payout(pid: str, outcome: str,
         raise HTTPException(409, f"Payout is already in terminal state '{p['status']}'; cannot reconcile again")
     if outcome not in ("succeeded", "failed"):
         raise HTTPException(400, "Outcome must be succeeded or failed")
-    if not await wa_bot.finalize_payout(pid, outcome):
+    utr = None
+    if p.get("provider") == "razorpayx":
+        try:
+            r = await (providers.rzp_get_payout(p["provider_payout_id"]) if p.get("provider_payout_id")
+                       else providers.rzp_find_payout_by_ref(p["idempotency_key"]))
+        except Exception:
+            raise HTTPException(503, "Could not reach RazorpayX to confirm this payout; try again shortly")
+        pst = (r or {}).get("status")
+        if outcome == "succeeded" and pst != "processed":
+            raise HTTPException(409, f"RazorpayX shows this payout as '{pst or 'not found'}', so it cannot be marked succeeded")
+        if outcome == "failed" and r and pst not in ("rejected", "failed", "cancelled", "reversed"):
+            raise HTTPException(409, f"RazorpayX shows this payout as '{pst}'. Cancel or fail it in RazorpayX first, to avoid paying twice")
+        utr = (r or {}).get("utr")
+    if not await wa_bot.finalize_payout(pid, outcome, utr):
         raise HTTPException(409, "Payout was finalized concurrently")
     await audit(user, "payout.reconcile", "payout", pid, {"outcome": outcome})
     return {"ok": True, "status": outcome}

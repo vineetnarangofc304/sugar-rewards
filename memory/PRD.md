@@ -71,3 +71,9 @@ Build an enterprise-grade, production-ready multi-brand loyalty platform "Sugar 
 - Verified: VPA validation works (test mode returns valid for any VPA); test payout pout_U3ccEm1y8ySc0Y (Rs 1, ref bc-selftest-001, not linked to app data) QUEUED due to zero test balance.
 - Added poll_payouts() fallback in cron (every 15 min) so payouts finalize + member notified even without webhook.
 - Webhook URL for RazorpayX test: https://sugar-rewards-2.preview.emergentagent.com/api/payouts/razorpayx/webhook
+
+## 2026-11-23 — Full RazorpayX test-mode UPI test (iteration_5: all flows pass)
+- Test Chat now runs real RazorpayX TEST-mode validation + payouts when keys are rzp_test_ (member messages logged, not sent).
+- Double-pay safeguards: reconcile on razorpayx payouts checks provider status first (409 if mismatch, uses real UTR); create-payout timeouts/5xx -> status 'unknown' (points stay reserved) resolved by poll via reference_id; clear 4xx -> failed + refund.
+- Open: pout_U3cnlxxOGfEMOE marked failed in app before fix but still processing at RazorpayX -> user must FAIL it in RazorpayX dashboard. pout_U3ciOMiUAlY2Wg (app 39582e46) waiting for user to mark processed in dashboard to verify auto status check.
+- Backlog: reversed-after-success handling; confirm dialog + provider/pout/UPI/TEST columns on Redemptions page; remove stale "sandbox" text; demo flag on test-chat redemptions; daily cap as real daily total.

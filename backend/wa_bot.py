@@ -380,8 +380,10 @@ async def place_payout(c, d):
             await finalize_payout(pid, "failed")
     except Exception as e:
         log.warning("payout create failed: %s", e)
-        await db.payouts.update_one({"id": pid}, {"$set": {"provider_error": str(e)[:300]}})
-        await finalize_payout(pid, "failed")
+        clear_reject = isinstance(e, P.ProviderError) and e.status and 400 <= e.status < 500
+        await db.payouts.update_one({"id": pid}, {"$set": {"provider_error": str(e)[:300], **({} if clear_reject else {"status": "unknown"})}})
+        if clear_reject:
+            await finalize_payout(pid, "failed")
 
 
 async def finalize_payout(pid: str, outcome: str, utr: str = None, notify_member: bool = True) -> bool:
@@ -624,9 +626,17 @@ async def poll_payouts():
         return 0
     done = 0
     cutoff = iso(now_utc() - timedelta(minutes=2))
-    async for p in db.payouts.find({"provider": "razorpayx", "status": "processing", "provider_payout_id": {"$ne": None}, "created_at": {"$lte": cutoff}}):
+    async for p in db.payouts.find({"provider": "razorpayx", "status": {"$in": ["processing", "unknown"]}, "created_at": {"$lte": cutoff}}):
         try:
-            r = await P.rzp_get_payout(p["provider_payout_id"])
+            if p.get("provider_payout_id"):
+                r = await P.rzp_get_payout(p["provider_payout_id"])
+            else:
+                r = await P.rzp_find_payout_by_ref(p["idempotency_key"])
+                if not r:
+                    if p["created_at"] < iso(now_utc() - timedelta(minutes=30)):
+                        done += await finalize_payout(p["id"], "failed")
+                    continue
+                await db.payouts.update_one({"id": p["id"]}, {"$set": {"provider_payout_id": r.get("id"), "status": "processing"}})
         except Exception as e:
             log.warning("payout poll failed %s: %s", p["id"], e)
             continue
