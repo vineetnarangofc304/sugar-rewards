@@ -1,0 +1,45 @@
+{
+  "summary": "Tested doc points 6 & 7 (Beauty Club WhatsApp bot for Brownsugar, reward catalogue and orders) only through POST /api/wa/test and the Test Chat tab. No real WhatsApp messages were sent, the real webhook token was not called and the real cron secret was not used. Backend: 15/15 pytest pass (tests/test_wa_bot.py). Frontend: Connection tab (LIVE badge, Karix OK, RazorpayX not configured, webhook URLs start with the public URL, settings validation and restore), the full Test Chat journey in Hindi, Rewards CRUD/validation/hide-show, an order placed from the chat (address steps, bad then good pin, SKIP, order ID BC…, stock 1->0, out of stock on the second try), the dispatch modal (needs courier and tracking), Delivered appearing only after dispatch, Bot Messages edit -> EDITED -> bot uses the edited text -> reset, Conversations list and thread, and the Overview/Reports/Products/QR/Redemptions pages all work. Found 3 functional bugs, all medium or low.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "wa_bot.route (mid-flow states)", "issue": "Sending 'hi'/'menu'/'MENU' while in state CAT, PRODUCT, ADDR_*, ORDER_CONFIRM or UPI_* does not go back to the main menu. CAT/PRODUCT show the catalogue again, and ADDR_* takes the text as an address field. Reproduced: redeem -> Order Product -> 'hi' -> cat_list again. The session state never expires, so a member who leaves mid-flow and comes back days later with 'hi' does not get welcome back. Cause: line 533 only treats greetings when `not c.session.get('state')`. Fix: treat GREETINGS (or at least MENU) as a global escape, or reset the state after inactivity_minutes."},
+      {"endpoint": "wa_bot.route STOP/START during registration", "issue": "An unregistered user at REG_NAME who sends STOP and then START gets START taken as their name ('Thank you, Start!'). After START clears opted_out, route falls through to handle_registration with t='START'. Fix: return after START (re-prompt the current registration step, or welcome back)."},
+      {"endpoint": "wa_bot scan before registration", "issue": "Scan before registration with no language set: the bot shows the language list, then after the language is picked it shows welcome_new (Start Registration), not the 'complete registration first' + Resume message the brief expects. The pending token is still kept and is credited automatically after T&C (verified). scan_before_reg + Resume only appears if the language was already chosen. Either confirm this order is intended or add scan_before_reg after the language pick when pending_token is set."},
+      {"endpoint": "wa_bot.handle_upi btn_reenter_upi", "issue": "The upi_not_verified message offers a 'Re-enter UPI' button (btn_reenter_upi), but no code handles it. In state UPI_ID the button press arrives with empty text, so the user gets upi_bad_format instead of a prompt for the UPI ID. Could not be tested live because RazorpayX is not configured; found by code review."},
+      {"endpoint": "PATCH /api/wa/settings", "issue": "reg_reminder_hours is not checked against the integer rule, and enabled/maintenance_mode take any type (the string 'false' counts as true). A bad reg_reminder_hours value would make run_reminders crash at float()."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Rewards & Orders status change on TEST/demo orders", "issue": "The toast says 'Order delivered · member notified' / 'Marked dispatched · member notified' even for demo orders, which the backend deliberately does not notify. The message is misleading.", "affected_selectors": ["order-deliver-<id>", "dispatch-submit"]}
+    ],
+    "design_issues": [
+      {"screen": "Bot copy (all languages)", "issues": ["The brand name is repeated: qr_invalid in Hindi says 'असली Brownsugar Brown Sugar पैक', and welcome_new says 'Beauty Club by Brownsugar … our Brown Sugar range'. {brand} renders the DB name 'Brownsugar', which differs from the 'Brown Sugar' written into the text. Use one consistent brand name."]},
+      {"screen": "Brief/testids", "issues": ["The nav testid is admin-sidebar-nav-whatsapp, not nav-whatsapp as written in the brief (not a bug)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_wa_bot.py", "/app/test_reports/pytest/wa_bot.xml"],
+  "action_items": [
+    "Let 'hi'/'menu' break out of mid-flow states (CAT/PRODUCT/ADDR_*/UPI_*/ORDER_CONFIRM), or expire the session state after inactivity",
+    "Stop 'START' from being taken as registration input after opt-out during registration",
+    "Handle btn_reenter_upi (prompt for UPI ID again)",
+    "Decide whether scan-before-registration should show scan_before_reg + Resume after the language pick",
+    "Validate reg_reminder_hours and the boolean settings in PATCH /api/wa/settings",
+    "Use a consistent brand name in bot copy ('Brownsugar Brown Sugar' duplication)",
+    "Do not show 'member notified' toasts for demo orders"
+  ],
+  "critical_code_review_comments": [
+    "Test Chat runs the real credit_token/ledger. If an admin types a real member's phone number or a real (non-demo) active QR token in Test Chat, real points and real token claims are recorded (customer demo flag is only set for new customers). Consider blocking non-90000 numbers or real tokens in test mode, or warn more strongly.",
+    "Cancelling a delivered order is blocked (good); cancelling a dispatched order refunds points and restores stock (verified via API).",
+    "wa_bot.py is 628 lines, close to the 700-line limit; consider splitting the UPI and product flows into modules.",
+    "Not reachable: reconcile of a non-terminal payout (no processing payouts exist; only the terminal->409 path was verified), the UPI happy path, the 3-wrong-UPI lock, the monthly limit, the scan limit (left untested to avoid changing the live limit), maintenance/blocked messages, and real Karix delivery."
+  ],
+  "updated_files": ["/app/backend/tests/test_wa_bot.py"],
+  "success_rate": {"backend": "100% (15/15 tests); 5 minor logic issues found by code review/probing", "frontend": "~95%"},
+  "seed_data_creation": "Created test data with fresh 90000xxxxx numbers via Test Chat (demo customers, demo orders, consumed about 6 DEMO-BRO tokens). Rewards TEST_QA_<n>, TEST_QA_big and TEST_QA_UI170 were created and left hidden (active=false), because there is no delete endpoint. The help/en template override was reset, and settings were restored (scan_limit 25, delivery_days 7).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run with: cd /app/backend && pytest tests/test_wa_bot.py -n 0 -v. It reads active demo tokens from Mongo (brownsugar, demo=True, about 40 left). Nav testids are admin-sidebar-nav-<tid> (whatsapp, rewards, qr-codes, redemptions). The existing demo batch for export is 7a48d043-a82d-41cd-b103-b315dcf43538 (50 units). Never call the real Karix webhook token or the cron secret."
+}

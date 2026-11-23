@@ -307,6 +307,9 @@ async def handle_upi(c, t, bid):
     if bid == "btn_cancel":
         set_state(c, None)
         return c.say("redeem_cancelled", buttons=["btn_menu"])
+    if bid == "btn_reenter_upi" and d.get("amount_paise"):
+        set_state(c, "UPI_ID")
+        return c.say("upi_ask_id", buttons=["btn_cancel"], amount=rupees(d["amount_paise"]))
     if st == "UPI_POINTS":
         if not t.isdigit() or not (d["min_points"] <= int(t) <= d["max_points"]):
             return c.say("upi_invalid_points", buttons=["btn_cancel"], min_points=d["min_points"], max_points=d["max_points"])
@@ -500,6 +503,12 @@ async def route(c, kind, text, bid):
         c.session["opted_out"] = False
         if c.customer:
             await db.customers.update_one({"id": c.customer["id"]}, {"$set": {"wa_opted_out": False}})
+        if registered(c):
+            c.say("welcome_back")
+            set_state(c, None)
+            return say_menu(c)
+        if c.session.get("state") in REG_STATES:
+            return await reprompt_registration(c)
     if c.s.get("maintenance_mode"):
         return c.say("maintenance", minutes=c.s["maintenance_minutes"])
     if c.customer and c.customer.get("status") == "blocked":
@@ -530,7 +539,7 @@ async def route(c, kind, text, bid):
             return await handle_registration(c, t, bid)
         set_state(c, "LANG")
         return say_lang_list(c)
-    if bid == "btn_menu" or (up in GREETINGS and not c.session.get("state")):
+    if bid == "btn_menu" or up in GREETINGS:
         if up in GREETINGS:
             c.say("welcome_back")
         set_state(c, None)

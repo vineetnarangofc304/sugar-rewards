@@ -55,3 +55,13 @@ Build an enterprise-grade, production-ready multi-brand loyalty platform "Sugar 
 
 ## 2026-10-22 — Doc point 3 completed (QR images)
 - GET /api/qr/batches/{id}/export-images: ZIP with one PNG QR per existing code (segno, 330px, ECC M) + manifest.csv; same integrity check / brand 403 / audit as CSV. UI "PNG" button per batch (qr-export-images-<id>). Verified 1500/1500 + 50/50 via curl & UI.
+
+## 2026-11-23 — Doc points 6 & 7: Beauty Club WhatsApp bot (Karix) + Reward Catalogue (iteration_4: 15/15 backend, ~95% UI)
+- Engine: backend/wa_bot.py (state machine), wa_texts.py (all doc messages in en/hi/mr/gu/ta), providers.py (Karix send, RazorpayX validate/payout/webhook sig), routes_wa.py.
+- Karix: KARIX_API_KEY saved (LIVE, real sends verified). Inbound webhook /api/wa/karix/webhook/{token} (token in settings wa_bot); Karix must register this URL. KARIX_WEBHOOK_DN_ID optional (not set).
+- RazorpayX: NOT configured -> UPI shows "Redemption temporarily unavailable". Needs RAZORPAYX_KEY_ID, RAZORPAYX_KEY_SECRET, RAZORPAYX_ACCOUNT_NUMBER, RAZORPAYX_WEBHOOK_SECRET; webhook /api/payouts/razorpayx/webhook.
+- Admin: WhatsApp Bot page (Connection & Settings, Test Chat [no real sends/payouts], Conversations, Bot Messages editor per language). Rewards & Orders page (catalogue CRUD, dispatch/deliver/cancel with refund + member notification).
+- QR codes now encode https://wa.me/918076181988?text=CLAIM%20<token>. Cron .emergent/crons.yml wa-reminders every 15 min (WEBHOOK_CRON_SECRET in backend/.env).
+- Fixed after test: greeting/menu escapes mid-flow; START during registration re-prompts step; Re-enter UPI button.
+## Open (from iteration_4)
+- Scan-before-registration shows welcome after language pick (pending scan still credited); brand name duplication "Brownsugar Brown Sugar"; demo-order toasts say "member notified"; PATCH wa settings: validate reg_reminder_hours/booleans; Test Chat can touch real members/tokens if admin types them.
