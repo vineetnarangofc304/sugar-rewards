@@ -65,3 +65,9 @@ Build an enterprise-grade, production-ready multi-brand loyalty platform "Sugar 
 - Fixed after test: greeting/menu escapes mid-flow; START during registration re-prompts step; Re-enter UPI button.
 ## Open (from iteration_4)
 - Scan-before-registration shows welcome after language pick (pending scan still credited); brand name duplication "Brownsugar Brown Sugar"; demo-order toasts say "member notified"; PATCH wa settings: validate reg_reminder_hours/booleans; Test Chat can touch real members/tokens if admin types them.
+
+## 2026-11-23 — RazorpayX test mode connected
+- RAZORPAYX_KEY_ID/SECRET (rzp_test) + ACCOUNT_NUMBER saved; RAZORPAYX_WEBHOOK_SECRET NOT set yet.
+- Verified: VPA validation works (test mode returns valid for any VPA); test payout pout_U3ccEm1y8ySc0Y (Rs 1, ref bc-selftest-001, not linked to app data) QUEUED due to zero test balance.
+- Added poll_payouts() fallback in cron (every 15 min) so payouts finalize + member notified even without webhook.
+- Webhook URL for RazorpayX test: https://sugar-rewards-2.preview.emergentagent.com/api/payouts/razorpayx/webhook

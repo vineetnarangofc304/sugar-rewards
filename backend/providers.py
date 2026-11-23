@@ -99,6 +99,14 @@ async def rzp_create_payout(amount_paise: int, vpa: str, name: str, phone: str, 
     return r.json()
 
 
+async def rzp_get_payout(payout_id: str) -> dict:
+    async with httpx.AsyncClient(timeout=20, auth=_rzp_auth()) as c:
+        r = await c.get(f"{RZP_URL}/payouts/{payout_id}")
+    if r.status_code >= 400:
+        raise ProviderError(f"RazorpayX payout lookup HTTP {r.status_code}")
+    return r.json()
+
+
 def rzp_verify_signature(raw: bytes, signature: str) -> bool:
     secret = os.environ.get("RAZORPAYX_WEBHOOK_SECRET")
     if not secret or not signature:

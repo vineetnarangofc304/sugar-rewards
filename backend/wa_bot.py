@@ -618,7 +618,28 @@ async def notify(phone, key, **v):
         await send_out(phone, m, False)
 
 
+async def poll_payouts():
+    """Fallback when webhooks are missing/delayed: ask RazorpayX for the status of open payouts."""
+    if not P.rzp_configured():
+        return 0
+    done = 0
+    cutoff = iso(now_utc() - timedelta(minutes=2))
+    async for p in db.payouts.find({"provider": "razorpayx", "status": "processing", "provider_payout_id": {"$ne": None}, "created_at": {"$lte": cutoff}}):
+        try:
+            r = await P.rzp_get_payout(p["provider_payout_id"])
+        except Exception as e:
+            log.warning("payout poll failed %s: %s", p["id"], e)
+            continue
+        await db.payouts.update_one({"id": p["id"]}, {"$set": {"provider_status": r.get("status")}})
+        if r.get("status") == "processed":
+            done += await finalize_payout(p["id"], "succeeded", r.get("utr"))
+        elif r.get("status") in ("rejected", "failed", "cancelled", "reversed"):
+            done += await finalize_payout(p["id"], "failed")
+    return done
+
+
 async def run_reminders():
+    await poll_payouts()
     s = await bot_settings()
     now = now_utc()
     idle_cut = iso(now - timedelta(minutes=int(s["inactivity_minutes"])))
