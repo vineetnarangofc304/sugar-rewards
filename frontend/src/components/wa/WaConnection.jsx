@@ -26,7 +26,7 @@ const UrlBox = ({ label, url, testid }) => (
 const FIELDS = [
   ["sender_number", "WhatsApp business number", "text"], ["support_number", "Support number", "text"],
   ["support_hours", "Support hours", "text"], ["support_email", "Support email", "text"],
-  ["tnc_link", "Terms & Conditions link", "text"], ["delivery_days", "Delivery estimate (working days)", "number"],
+  ["display_brand_name", "Brand name shown in messages", "text"], ["tnc_link", "Terms & Conditions link", "text"], ["delivery_days", "Delivery estimate (working days)", "number"],
   ["scan_limit_per_day", "Max scans per member per day", "number"], ["upi_limit_rupees", "Max UPI redemption per month (₹)", "number"],
   ["upi_lock_hours", "UPI pause after 3 wrong IDs (hours)", "number"], ["inactivity_minutes", "Inactivity reminder after (minutes)", "number"],
   ["reg_reminder_hours", "Incomplete-registration reminder after (hours)", "number"], ["maintenance_minutes", "Maintenance message minutes", "number"],
@@ -43,7 +43,7 @@ export const WaConnection = () => {
     setBusy(true);
     try {
       const body = {}; FIELDS.forEach(([k, , t]) => { body[k] = t === "number" ? Number(s[k]) : s[k]; });
-      body.enabled = s.enabled; body.maintenance_mode = s.maintenance_mode; body.non_serviceable_pincodes = s.non_serviceable_pincodes;
+      body.enabled = s.enabled; body.maintenance_mode = s.maintenance_mode; body.upi_enabled = s.upi_enabled; body.non_serviceable_pincodes = s.non_serviceable_pincodes;
       await api.patch("/wa/settings", body); toast.success("Bot settings saved"); load();
     } catch (e) { toast.error(formatApiError(e.response?.data?.detail)); } finally { setBusy(false); }
   };
@@ -56,7 +56,7 @@ export const WaConnection = () => {
         </div>
         <StatusRow testid="wa-status-karix" ok={st.karix_api_key} label="Karix API key" hint={st.karix_api_key ? "Saved securely" : "Add KARIX_API_KEY to send replies"} />
         <StatusRow testid="wa-status-dn" ok={st.karix_dn_rule_id} label="Karix delivery-report rule ID" hint="Optional: needed for delivered/read ticks" />
-        <StatusRow testid="wa-status-rzp" ok={st.razorpayx} label="RazorpayX payouts" hint={st.razorpayx ? "UPI payouts enabled" : "Members see 'Redemption temporarily unavailable' for UPI until keys are added"} />
+        <StatusRow testid="wa-status-rzp" ok={st.razorpayx} label="RazorpayX payouts" hint={st.razorpayx ? `Keys saved (${st.razorpayx_mode} mode) · UPI redemption ${st.upi_enabled ? "ON" : "OFF"}` : "Members see 'Redemption temporarily unavailable' for UPI until keys are added"} />
         <StatusRow testid="wa-status-rzp-webhook" ok={st.razorpayx_webhook_secret} label="RazorpayX webhook secret" hint="Needed for success / failure messages" />
         <UrlBox testid="wa-karix-webhook-url" label="Give this incoming-message URL to Karix" url={`${BASE}${st.karix_webhook_path}`} />
         <UrlBox testid="wa-rzp-webhook-url" label="Add this URL in RazorpayX → Webhooks (payout events)" url={`${BASE}${st.razorpayx_webhook_path}`} />
@@ -65,6 +65,7 @@ export const WaConnection = () => {
         <h3 className="font-semibold font-head text-slate-800 mb-4">Bot settings</h3>
         <div className="flex flex-wrap gap-6 mb-4 text-sm">
           <label className="flex items-center gap-2"><input data-testid="wa-enabled-toggle" type="checkbox" checked={!!s.enabled} onChange={(e) => setS({ ...s, enabled: e.target.checked })} /> Bot replies switched on</label>
+          <label className="flex items-center gap-2"><input data-testid="wa-upi-toggle" type="checkbox" checked={!!s.upi_enabled} onChange={(e) => setS({ ...s, upi_enabled: e.target.checked })} /> UPI redemption on</label>
           <label className="flex items-center gap-2"><input data-testid="wa-maintenance-toggle" type="checkbox" checked={!!s.maintenance_mode} onChange={(e) => setS({ ...s, maintenance_mode: e.target.checked })} /> Maintenance mode</label>
         </div>
         <div className="grid sm:grid-cols-2 gap-3">

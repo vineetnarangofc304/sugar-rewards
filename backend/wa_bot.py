@@ -26,7 +26,7 @@ BOT_DEFAULTS = {
     "support_number": "+91 80761 81988", "support_hours": "Mon–Sat, 10 AM – 6 PM", "support_email": "support@sugarcosmetics.com",
     "tnc_link": "https://in.sugarcosmetics.com/pages/terms-and-conditions", "delivery_days": 7,
     "scan_limit_per_day": 25, "upi_limit_rupees": 5000, "upi_lock_hours": 24, "maintenance_mode": False,
-    "maintenance_minutes": 30, "non_serviceable_pincodes": [], "inactivity_minutes": 15, "reg_reminder_hours": 2,
+    "maintenance_minutes": 30, "upi_enabled": False, "display_brand_name": "Brown Sugar", "non_serviceable_pincodes": [], "inactivity_minutes": 15, "reg_reminder_hours": 2,
 }
 
 
@@ -46,6 +46,11 @@ def norm_phone(p: str) -> str:
     if len(d) == 10:
         d = "91" + d
     return "+" + d
+
+
+def phone_q(phone: str) -> dict:
+    """Match a member whether their number was stored as +91XXXXXXXXXX, 91XXXXXXXXXX or XXXXXXXXXX."""
+    return {"phone": {"$in": [phone, phone.lstrip("+"), phone[-10:]]}}
 
 
 def fmt_date(v) -> str:
@@ -95,8 +100,8 @@ async def _load(phone, test) -> Ctx:
     c.s = await bot_settings()
     c.program = await db.settings.find_one({"id": "program"}) or {}
     b = await db.brands.find_one({"id": c.s["brand_id"]}) or {}
-    c.brand_name = b.get("name", "SUGAR")
-    c.customer = await db.customers.find_one({"phone": phone})
+    c.brand_name = c.s.get("display_brand_name") or b.get("name", "SUGAR")
+    c.customer = await db.customers.find_one(phone_q(phone))
     c.session = await db.wa_sessions.find_one({"phone": phone}) or {"phone": phone, "state": None, "data": {}}
     c.session.setdefault("data", {})
     c.overrides = {(o["key"], o["lang"]): o["text"] async for o in db.wa_templates.find({})}
@@ -238,6 +243,8 @@ async def do_scan(c, token):
                                            "result": "lookup" if t else "not_found", "at": iso()})
         if not t:
             return c.say("qr_invalid", buttons=["btn_menu"])
+        if c.test and not t.get("demo"):
+            return c.raw("Test chat only accepts DEMO QR codes, so real printed codes are never used up by a test.")
         if t["status"] in ("expired", "revoked"):
             return c.say("qr_expired", buttons=["btn_menu"])
         if t["status"] in ("inactive", "draft"):
@@ -286,7 +293,7 @@ async def start_upi(c):
     if locked and locked > iso():
         hours = max(1, int((datetime.fromisoformat(locked) - now_utc()).total_seconds() // 3600) + 1)
         return c.say("upi_locked", buttons=["btn_product", "btn_menu"], hours=hours)
-    if not P.rzp_configured():
+    if not (c.s.get("upi_enabled") and P.rzp_configured()):
         return c.say("redeem_unavailable", buttons=["btn_product", "btn_menu"])
     bal, mn, ppp = await balance(c), c.program.get("min_redeem_points", 100), c.program.get("points_to_paise", 25)
     if bal < mn:
@@ -358,7 +365,7 @@ async def handle_upi(c, t, bid):
 
 
 async def place_payout(c, d):
-    if not P.rzp_configured() or await balance(c) < d["points"] or await upi_room_paise(c) < d["amount_paise"]:
+    if not (c.s.get("upi_enabled") and P.rzp_configured()) or await balance(c) < d["points"] or await upi_room_paise(c) < d["amount_paise"]:
         return c.say("redeem_unavailable", buttons=["btn_menu"])
     rid, pid = gen_id(), gen_id()
     bid = c.s["brand_id"]
@@ -523,7 +530,10 @@ async def route(c, kind, text, bid):
             set_state(c, None)
             return say_menu(c)
         set_state(c, "WELCOME")
-        return c.say("welcome_new")
+        c.say("welcome_new", buttons=[] if c.session.get("pending_token") else None)
+        if c.session.get("pending_token"):
+            c.say("scan_before_reg", buttons=["btn_start_reg"])
+        return
     m = TOKEN_RE.search(t) if kind == "text" else None
     if m:
         if not registered(c):

@@ -30,7 +30,7 @@ async def wa_status(request: Request, user: dict = Depends(require_roles(*ADMIN)
     s = await B.bot_settings()
     return {"karix_api_key": P.karix_configured(), "karix_dn_rule_id": bool(os.environ.get("KARIX_WEBHOOK_DN_ID")),
             "razorpayx": P.rzp_configured(), "razorpayx_webhook_secret": bool(os.environ.get("RAZORPAYX_WEBHOOK_SECRET")),
-            "bot_enabled": s["enabled"], "sender_number": s["sender_number"],
+            "bot_enabled": s["enabled"], "upi_enabled": s.get("upi_enabled"), "razorpayx_mode": "test" if P.rzp_test_mode() else "live", "sender_number": s["sender_number"],
             "karix_webhook_path": f"/api/wa/karix/webhook/{s['webhook_token']}",
             "razorpayx_webhook_path": "/api/payouts/razorpayx/webhook",
             "live": P.karix_configured() and s["enabled"]}
@@ -46,6 +46,11 @@ async def get_wa_settings(user: dict = Depends(require_roles(*ADMIN))):
 @router.patch("/wa/settings")
 async def patch_wa_settings(body: dict, user: dict = Depends(require_roles(*ADMIN))):
     allowed = {k: v for k, v in body.items() if k in B.BOT_DEFAULTS and k != "id"}
+    for k in ("upi_enabled", "enabled", "maintenance_mode"):
+        if k in allowed and not isinstance(allowed[k], bool):
+            raise HTTPException(400, f"{k} must be on or off")
+    if "reg_reminder_hours" in allowed and (isinstance(allowed["reg_reminder_hours"], bool) or not isinstance(allowed["reg_reminder_hours"], (int, float)) or allowed["reg_reminder_hours"] <= 0):
+        raise HTTPException(400, "reg_reminder_hours must be more than 0")
     for k in ("delivery_days", "scan_limit_per_day", "upi_limit_rupees", "upi_lock_hours", "maintenance_minutes", "inactivity_minutes"):
         if k in allowed and (not isinstance(allowed[k], int) or isinstance(allowed[k], bool) or allowed[k] < 1):
             raise HTTPException(400, f"{k} must be a whole number of 1 or more")
@@ -101,7 +106,7 @@ async def conversations(user: dict = Depends(require_roles(*ADMIN, "support", "o
                                            {"$sort": {"last.at": -1}}, {"$limit": 200}]).to_list(200)
     out = []
     for r in rows:
-        c = await db.customers.find_one({"phone": r["_id"]}, {"name": 1, "_id": 0})
+        c = await db.customers.find_one(B.phone_q(r["_id"]), {"name": 1, "_id": 0})
         ph = r["_id"]
         out.append({"phone": ph[:3] + "****" + ph[-2:] if masked else ph, "raw_phone": None if masked else ph, "name": (c or {}).get("name"),
                     "count": r["count"], "last_text": (r["last"].get("text") or "")[:80], "last_at": r["last"]["at"],
@@ -120,6 +125,9 @@ async def test_chat(body: dict, user: dict = Depends(require_roles(*ADMIN))):
     phone = body.get("phone") or ""
     if len("".join(ch for ch in phone if ch.isdigit())) not in (10, 12):
         raise HTTPException(400, "Enter a 10-digit test mobile number")
+    real = await db.customers.find_one({**B.phone_q(B.norm_phone(phone)), "demo": {"$ne": True}})
+    if real:
+        raise HTTPException(400, "This number belongs to a real member. Use a test number in Test Chat.")
     kind = body.get("kind") or ("button" if body.get("button_id") else "text")
     out = await B.handle_inbound(phone, kind, body.get("text") or "", body.get("button_id"), test=True, button_title=body.get("button_title"))
     return {"replies": out}
