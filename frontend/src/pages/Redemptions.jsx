@@ -26,7 +26,7 @@ export default function Redemptions() {
 
   return (
     <div>
-      <PageHead overline="Finance Operations" title="Redemptions & Payouts" desc="Reward disbursement to UPI/bank via sandbox rail. Reservations held until reconciled. Points liability is separate from provider cash balance." />
+      <PageHead overline="Finance Operations" title="Redemptions & Payouts" desc="Reward disbursement to UPI via RazorpayX (WhatsApp redemptions) and the simulator rail. Reservations held until reconciled. Points liability is separate from provider cash balance." />
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
         <Kpi testid="kpi-disbursed" label="Disbursed" value={rupees(payouts.disbursed_paise)} icon={Banknote} accent="#15803D" />
         <Kpi testid="kpi-pending" label="Processing" value={payouts.summary.processing} accent="#F59E0B" />

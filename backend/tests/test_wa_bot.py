@@ -103,8 +103,8 @@ class TestJourney:
         assert say(admin, ph, "CLAIM QR-doesnotexist123")[0]["key"] == "qr_invalid"
         assert say(admin, ph, button_id="btn_balance")[0]["key"] == "balance"
         assert say(admin, ph, button_id="btn_redeem")[0]["key"] == "redeem_choose"
-        # RazorpayX now configured (test keys): expect min-points or ask-points; cancel without paying
-        assert say(admin, ph, button_id="btn_upi")[0]["key"] in ("redeem_min", "upi_ask_points")
+        # UPI redemption toggle (upi_enabled) defaults OFF -> unavailable; cancel without paying
+        assert say(admin, ph, button_id="btn_upi")[0]["key"] in ("redeem_unavailable", "redeem_min", "upi_ask_points")
         say(admin, ph, button_id="btn_cancel")
         assert say(admin, ph, button_id="btn_change_lang")[0]["key"] == "change_language"
         r = say(admin, ph, button_id="lang_ta")

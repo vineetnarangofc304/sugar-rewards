@@ -77,3 +77,12 @@ Build an enterprise-grade, production-ready multi-brand loyalty platform "Sugar 
 - Double-pay safeguards: reconcile on razorpayx payouts checks provider status first (409 if mismatch, uses real UTR); create-payout timeouts/5xx -> status 'unknown' (points stay reserved) resolved by poll via reference_id; clear 4xx -> failed + refund.
 - Open: pout_U3cnlxxOGfEMOE marked failed in app before fix but still processing at RazorpayX -> user must FAIL it in RazorpayX dashboard. pout_U3ciOMiUAlY2Wg (app 39582e46) waiting for user to mark processed in dashboard to verify auto status check.
 - Backlog: reversed-after-success handling; confirm dialog + provider/pout/UPI/TEST columns on Redemptions page; remove stale "sandbox" text; demo flag on test-chat redemptions; daily cap as real daily total.
+
+## 2026-11-23 — WhatsApp go-live prep (iteration_6: 34/34 backend, 100% UI)
+- display_brand_name setting (default "Brown Sugar", 2-40 chars); duplicate brand wording removed.
+- Scan-before-registration message + Start Registration; pending scan auto-credited.
+- upi_enabled toggle (default OFF) — RazorpayX LIVE keys saved but live payouts not activated (payout API 404 + test account number).
+- Test Chat refuses real member numbers, only DEMO QR codes. Bot matches phones stored as 10-digit/91/+91.
+- Removed "sandbox" wording from footer/Overview/Redemptions.
+- Go-live steps: deploy; in PRODUCTION admin copy Karix webhook URL (prod DB has its own token) -> Karix; RazorpayX: activate live payouts, live account number, whitelist production egress IP, live webhook.
+- Backlog: exclude demo records from Overview KPIs; queue multiple pending scans; normalise phone storage/unique index.

@@ -25,7 +25,7 @@ export default function Overview() {
   return (
     <div>
       <PageHead overline="Operations Command Center" title="Overview"
-        desc="Live KPIs computed from stored sandbox records across all authorized brands." />
+        desc="Live KPIs computed from stored records across all authorized brands." />
 
       {setup && (
         <div className="mb-6 bg-violet-50 border border-violet-100 rounded-xl p-4 flex flex-wrap gap-6 text-sm">

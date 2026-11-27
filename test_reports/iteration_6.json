@@ -1,0 +1,37 @@
+{
+  "summary": "Tested the WhatsApp go-live changes through POST /api/wa/test and the Test Chat UI only, using 90000xxxxx numbers. No Karix sends were made (0 non-test messages today), no payouts were created (payout count unchanged at 8), and no UPI flow was run while UPI was on. All 6 changes work: (1) The welcome says 'Welcome to Beauty Club by Brown Sugar!' and an invalid QR says 'genuine Brown Sugar pack'; 'Brownsugar Brown Sugar' no longer appears. Changing display_brand_name (API and UI) changes the bot text, and it was restored to 'Brown Sugar'. (2) CLAIM <demo token> from a new number shows the language list. Picking English gives welcome_new with no buttons plus scan_before_reg with a 'Start Registration' button. Registering (name, salon, 400001, I Agree) returns reg_success and scan_ok (20 pts) together, and the token is claimed. (3) upi_enabled defaults to OFF, so UPI Transfer replies 'Redemption is temporarily unavailable'. The RazorpayX row reads 'Keys saved (live mode) · UPI redemption OFF'. Turning the toggle on and straight off saves and the row updates; it ended OFF. (4) Test Chat refuses 9614448267, 919614448267 and +919614448267 with a 400 'belongs to a real member' error, and the UI shows this as a toast. A non-demo token gives the system note 'Test chat only accepts DEMO QR codes' and stays active, including when it is the pending token at registration. (5) Members stored with a 10-digit or 91XXXXXXXXXX number are found: they get welcome_back and no duplicate member is created. (6) The settings API rejects upi_enabled 'yes', enabled 1, maintenance_mode 'true', and reg_reminder_hours of 0, -1, True or '2' with 400. 1.5 saves, and the UI shows a toast for 0. Regression passed: test_wa_bot.py 14/14 (Hindi registration, balance, catalogue/order, help, STOP/START, template edit/reset, conversations). In the UI, the Conversations and Bot Messages tabs and the Rewards & Orders, Redemptions and Overview pages all load with no page errors.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/overview (routes_ops.py:19)", "issue": "The Members KPI counts test-chat members (demo=true): it shows 45, but only 7 members are real and 38 are demo. Test-chat scans and points probably also go into Points issued and Valid scans. Now that the bot is live, exclude demo records from the KPIs, or add a toggle."},
+      {"endpoint": "PATCH /api/wa/settings display_brand_name", "issue": "There is no check for an empty value. An empty brand name falls back to the brand record name 'Brownsugar', so wording like 'by Brownsugar' comes back. Reject empty values or trim and require at least 2 characters."},
+      {"endpoint": "wa_bot.route pending_token", "issue": "Only one pending scan is kept. If an unregistered member scans 2 QR codes before registering, the first is silently overwritten and never credited."},
+      {"endpoint": "wa_texts BUTTONS scan_before_reg", "issue": "Inconsistent button: if the language is already set when the QR is scanned, scan_before_reg shows 'Resume'; right after picking a language it shows 'Start Registration'. Both work."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Global footer / Redemptions page", "issues": ["The footer still says 'Sandbox environment' and the Redemptions subtitle says 'via sandbox rail', while Karix and RazorpayX are LIVE. This is misleading for go-live."]},
+      {"screen": "Overview 'Points by Brand' chart", "issues": ["The label shows 'Brownsugar', the brand record name, while the bot uses 'Brown Sugar'. Consider renaming the brand record."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_wa_golive.py", "/app/backend/tests/test_wa_bot.py", "/app/test_reports/pytest/pytest_wa_golive.xml"],
+  "action_items": [
+    "Exclude demo/test-chat members, scans and points from the Overview KPIs (or label them), now that the bot is live",
+    "Validate that display_brand_name is not empty",
+    "Optional: keep a queue of pending scans before registration instead of only one",
+    "Optional: update the 'Sandbox environment' footer and the 'sandbox rail' subtitle text for live"
+  ],
+  "critical_code_review_comments": [
+    "phone_q + find_one: if duplicate members exist in different phone formats, which record is used is arbitrary. Consider a one-time phone normalisation or a unique index on the normalised phone.",
+    "test_wa_bot.py::TestQrExport::test_reconcile_terminal_409 calls the reconcile endpoint (on a terminal payout, so it returns 409). It was deselected this run per the safety note. Future agents should keep it deselected while live keys are set."
+  ],
+  "updated_files": ["/app/backend/tests/test_wa_golive.py (new)", "/app/backend/tests/test_wa_bot.py (UPI assertion now accepts redeem_unavailable)"],
+  "success_rate": {"backend": "100% (34/34)", "frontend": "100%"},
+  "seed_data_creation": "Test-chat demo members on 90000xxxxx numbers, consuming about 8 DEMO tokens, plus deactivated TEST_QA rewards from test_order_flow. Temporary TEST_golive_* customers used for the phone-format tests were deleted. Final settings: upi_enabled=false, display_brand_name='Brown Sugar', reg_reminder_hours=2, delivery_days=7. Non-demo token QR-a7b9b918662741d280 is still active.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: pytest tests/test_wa_bot.py tests/test_wa_golive.py -n 0 --deselect tests/test_wa_bot.py::TestQrExport::test_reconcile_terminal_409. Karix and RazorpayX are LIVE: never run a UPI confirm, never enable UPI while running a flow, never call the webhook or cron with real secrets. About 31 brownsugar DEMO active tokens remain; each run uses about 8."
+}

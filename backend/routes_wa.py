@@ -54,6 +54,10 @@ async def patch_wa_settings(body: dict, user: dict = Depends(require_roles(*ADMI
     for k in ("delivery_days", "scan_limit_per_day", "upi_limit_rupees", "upi_lock_hours", "maintenance_minutes", "inactivity_minutes"):
         if k in allowed and (not isinstance(allowed[k], int) or isinstance(allowed[k], bool) or allowed[k] < 1):
             raise HTTPException(400, f"{k} must be a whole number of 1 or more")
+    if "display_brand_name" in allowed:
+        allowed["display_brand_name"] = " ".join(str(allowed["display_brand_name"] or "").split())
+        if not 2 <= len(allowed["display_brand_name"]) <= 40:
+            raise HTTPException(400, "Brand name shown in messages must be 2-40 characters")
     if "sender_number" in allowed:
         d = "".join(ch for ch in str(allowed["sender_number"]) if ch.isdigit())
         if len(d) == 10:

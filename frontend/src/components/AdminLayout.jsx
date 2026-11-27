@@ -116,7 +116,7 @@ export default function AdminLayout({ children }) {
         </header>
         <main className="flex-1 p-6 lg:p-8 max-w-[1600px] w-full mx-auto">{children}</main>
         <footer className="px-8 py-4 text-center text-xs text-slate-400 border-t border-slate-200">
-          SUGAR Cosmetics Group Rewards · Powered by TagnPay · Sandbox environment
+          SUGAR Cosmetics Group Rewards · Powered by TagnPay
         </footer>
       </div>
     </div>
