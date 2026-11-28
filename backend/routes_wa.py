@@ -138,14 +138,34 @@ async def test_chat(body: dict, user: dict = Depends(require_roles(*ADMIN))):
 
 
 # ---------------- Karix webhook (inbound + delivery reports) ----------------
+def _find_msg(p: dict) -> dict:
+    """Locate the inbound message across Karix RCM, Karix v2 (data) and Meta Cloud-style envelopes."""
+    for cand in ((p.get("eventContent") or {}).get("message"), p.get("message"), p.get("data")):
+        if isinstance(cand, dict) and cand.get("from"):
+            return cand
+    try:
+        m = p["entry"][0]["changes"][0]["value"]["messages"][0]
+        return m if m.get("from") else {}
+    except (KeyError, IndexError, TypeError):
+        return {}
+
+
+def _text_of(msg: dict) -> str:
+    for v in (msg.get("text"), msg.get("content"), msg.get("body")):
+        if isinstance(v, dict):
+            v = v.get("body") or v.get("text")
+        if isinstance(v, str) and v.strip():
+            return v
+    return ""
+
+
 def parse_karix(p: dict) -> dict:
-    ec = p.get("eventContent") or {}
-    msg = ec.get("message") or p.get("message") or {}
+    msg = _find_msg(p)
     if msg.get("from"):
         ctype = (msg.get("contentType") or msg.get("type") or "text").lower()
         text, bid, title = "", None, None
         if ctype == "text":
-            text = (msg.get("text") or {}).get("body", "") if isinstance(msg.get("text"), dict) else str(msg.get("text") or "")
+            text = _text_of(msg)
         elif ctype in ("button", "interactive"):
             btn = msg.get("button") or {}
             inter = msg.get("interactive") or {}
