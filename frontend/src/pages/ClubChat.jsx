@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import axios from "axios";
+import { HomeCard } from "../components/club/HomeCard";
+import { InstallPrompt } from "../components/club/InstallPrompt";
 import { Send, ArrowLeft, MoreVertical, CheckCheck, Sparkles } from "lucide-react";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api/club`;
@@ -36,8 +38,26 @@ const Msg = ({ m, onTap, last, busy, i }) => {
   );
 };
 
+const useToken = () => {
+  const { token: t } = useParams();
+  if (t !== "me") return t;
+  return localStorage.getItem("club_token") || new URLSearchParams(window.location.search).get("t");
+};
+
+const useManifest = (token) => useEffect(() => {
+  const add = (tag, attrs) => { const el = document.createElement(tag); Object.assign(el, attrs); el.dataset.club = "1"; document.head.appendChild(el); };
+  add("link", { rel: "manifest", href: `${API}/${token}/manifest.json` });
+  add("link", { rel: "apple-touch-icon", href: "/club-icon-180.png" });
+  add("meta", { name: "apple-mobile-web-app-capable", content: "yes" });
+  add("meta", { name: "apple-mobile-web-app-title", content: "Beauty Club" });
+  const tc = document.querySelector('meta[name="theme-color"]'), old = tc?.content;
+  if (tc) tc.content = "#008069";
+  return () => { document.querySelectorAll("[data-club]").forEach((e) => e.remove()); if (tc) tc.content = old; };
+}, [token]);
+
 export default function ClubChat() {
-  const { token } = useParams();
+  const token = useToken();
+  useManifest(token);
   const [info, setInfo] = useState(null);
   const [msgs, setMsgs] = useState([]);
   const [text, setText] = useState("");
@@ -45,7 +65,7 @@ export default function ClubChat() {
   const [err, setErr] = useState("");
   const end = useRef(null);
 
-  useEffect(() => { document.title = "Beauty Club · WhatsApp"; axios.get(`${API}/${token}`).then((r) => { setInfo(r.data); setMsgs(r.data.messages); }).catch((e) => setErr(e.response?.data?.detail || "This link is not valid.")); }, [token]);
+  useEffect(() => { document.title = "Beauty Club · WhatsApp"; axios.get(`${API}/${token}`).then((r) => { localStorage.setItem("club_token", token); setInfo(r.data); setMsgs(r.data.messages); }).catch((e) => setErr(e.response?.data?.detail || "This link is not valid.")); }, [token]);
   useEffect(() => { end.current?.scrollIntoView({ behavior: "smooth" }); }, [msgs, busy]);
 
   const send = async (body, shown) => {
@@ -55,6 +75,7 @@ export default function ClubChat() {
     try {
       const { data } = await axios.post(`${API}/${token}/message`, body);
       const now = new Date().toISOString();
+      setInfo((i) => ({ ...i, summary: data.summary }));
       setMsgs((m) => [...m, ...data.replies.map((r, k) => ({ ...r, id: `r-${Date.now()}-${k}`, direction: "out", at: now }))]);
     } catch (e) {
       setMsgs((m) => [...m, { id: `e-${Date.now()}`, direction: "out", text: e.response?.data?.detail || "Couldn't send. Please check your connection and try again.", at: new Date().toISOString() }]);
@@ -79,6 +100,8 @@ export default function ClubChat() {
         </div>
         <MoreVertical size={20} className="opacity-90" />
       </header>
+      <InstallPrompt />
+      <HomeCard s={info?.summary} />
       <main data-testid="club-thread" className="flex-1 overflow-y-auto px-3 sm:px-[8%] py-3 space-y-1.5">
         <div className="flex justify-center mb-2"><span className="text-[12px] bg-[#ffeecd] text-[#54656f] px-3 py-1.5 rounded-lg shadow-sm text-center">🔒 Your Beauty Club chat. Points, rewards and orders, all in one place.</span></div>
         {!info && <div className="text-center text-sm text-[#667781]">Loading…</div>}

@@ -170,6 +170,7 @@ async def club_open(token: str):
         hist = await db.wa_messages.find({"phone": ln["phone"], "channel": "web"}).sort("at", -1).to_list(80)
     s = await B.bot_settings()
     return {"name": cust.get("name"), "brand": s.get("display_brand_name"), "language": cust.get("language", "en"),
+            "summary": await _summary(ln, s),
             "messages": [{"id": m["id"], "direction": m["direction"], "text": m.get("text"), "key": m.get("key"), "buttons": m.get("buttons") or [],
                           "list": m.get("list"), "at": m["at"]} for m in reversed(hist)]}
 
@@ -183,7 +184,28 @@ async def club_message(token: str, body: dict):
         raise HTTPException(400, "Message is empty")
     out = await B.handle_inbound(ln["phone"], "button" if bid else "text", text, bid, test=ln.get("test", False),
                                  button_title=body.get("button_title"), channel="web")
-    return {"replies": out}
+    return {"replies": out, "summary": await _summary(ln, await B.bot_settings())}
+
+
+async def _summary(ln: dict, s: dict) -> dict:
+    cid = ln["customer_id"]
+    prog = await db.settings.find_one({"id": "program"}) or {}
+    bal = (await B.brand_balances(cid)).get(s["brand_id"], 0)
+    cp = await db.coupons.find_one({"customer_id": cid}, {"_id": 0, "code": 1, "offer": 1, "expires_at": 1, "status": 1}, sort=[("created_at", -1)])
+    if cp and cp["status"] == "issued" and cp["expires_at"] < iso():
+        cp["status"] = "expired"
+    od = await db.reward_orders.find_one({"customer_id": cid}, {"_id": 0, "order_no": 1, "product_name": 1, "status": 1, "created_at": 1}, sort=[("created_at", -1)])
+    return {"balance": bal, "worth": f"{bal * prog.get('points_to_paise', 25) / 100:.2f}", "coupon": cp, "order": od}
+
+
+@router.get("/club/{token}/manifest.json")
+async def club_manifest(token: str):
+    s = await B.bot_settings()
+    name = f"Beauty Club · {s.get('display_brand_name') or 'Brown Sugar'}"
+    return {"name": name, "short_name": "Beauty Club", "start_url": f"/club/me?t={token}", "scope": "/club/", "display": "standalone",
+            "background_color": "#efeae2", "theme_color": "#008069",
+            "icons": [{"src": "/club-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+                      {"src": "/club-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]}
 
 
 # ---------------- Karix webhook (inbound + delivery reports) ----------------

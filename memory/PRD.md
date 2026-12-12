@@ -93,3 +93,7 @@ Build an enterprise-grade, production-ready multi-brand loyalty platform "Sugar 
 - Order/payout updates now posted into the agent history (incl. test orders with test flag).
 - Admin: Rewards page coupons table; Connection settings for coupon + public app URL.
 - Backlog: migrate half-registered old WhatsApp members on first touch; render *bold* in admin Test Chat; Rs 2-decimal formatting; T&C as link; mobile spacing; production needs republish + Karix inbound (MO) rule full URL.
+
+## 2026-12-12 — Agent Home Card + Add to Home Screen
+- /api/club/{token} and /message now return `summary` {balance, worth, latest coupon (status incl. expired), latest reward order}. HomeCard.jsx (collapsible) at top of ClubChat, refreshes after every reply.
+- Install: /api/club/{token}/manifest.json (start_url /club/me?t=token, standalone, green theme), icons /club-icon-{180,192,512}.png. InstallPrompt.jsx: native install on Android/Chrome, Share→Add to Home Screen help on iPhone, "Not now" remembered on device. /club/me resumes the latest link saved on the device.
