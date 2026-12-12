@@ -46,12 +46,19 @@ async def get_wa_settings(user: dict = Depends(require_roles(*ADMIN))):
 @router.patch("/wa/settings")
 async def patch_wa_settings(body: dict, user: dict = Depends(require_roles(*ADMIN))):
     allowed = {k: v for k, v in body.items() if k in B.BOT_DEFAULTS and k != "id"}
-    for k in ("upi_enabled", "enabled", "maintenance_mode"):
+    if "public_app_url" in allowed:
+        u = str(allowed["public_app_url"] or "").strip().rstrip("/")
+        if u and not u.startswith("https://"):
+            raise HTTPException(400, "App web address must start with https://")
+        allowed["public_app_url"] = u
+    if "coupon_offer_text" in allowed and not 3 <= len(str(allowed["coupon_offer_text"]).strip()) <= 300:
+        raise HTTPException(400, "Coupon offer text must be 3-300 characters")
+    for k in ("upi_enabled", "enabled", "maintenance_mode", "coupon_enabled"):
         if k in allowed and not isinstance(allowed[k], bool):
             raise HTTPException(400, f"{k} must be on or off")
     if "reg_reminder_hours" in allowed and (isinstance(allowed["reg_reminder_hours"], bool) or not isinstance(allowed["reg_reminder_hours"], (int, float)) or allowed["reg_reminder_hours"] <= 0):
         raise HTTPException(400, "reg_reminder_hours must be more than 0")
-    for k in ("delivery_days", "scan_limit_per_day", "upi_limit_rupees", "upi_lock_hours", "maintenance_minutes", "inactivity_minutes"):
+    for k in ("coupon_valid_days", "delivery_days", "scan_limit_per_day", "upi_limit_rupees", "upi_lock_hours", "maintenance_minutes", "inactivity_minutes"):
         if k in allowed and (not isinstance(allowed[k], int) or isinstance(allowed[k], bool) or allowed[k] < 1):
             raise HTTPException(400, f"{k} must be a whole number of 1 or more")
     if "display_brand_name" in allowed:
@@ -118,6 +125,12 @@ async def conversations(user: dict = Depends(require_roles(*ADMIN, "support", "o
     return out
 
 
+@router.get("/coupons")
+async def list_coupons(user: dict = Depends(require_roles(*ADMIN, "operations", "brand_manager")), brand: Optional[str] = None):
+    f = scope_filter(user, brand)
+    return [clean(c) for c in await db.coupons.find(f).sort("created_at", -1).to_list(500)]
+
+
 @router.get("/wa/conversations/{phone}")
 async def conversation(phone: str, user: dict = Depends(require_roles(*ADMIN, "operations"))):
     rows = await db.wa_messages.find({"phone": B.norm_phone(phone)}).sort("at", 1).to_list(500)
@@ -125,7 +138,7 @@ async def conversation(phone: str, user: dict = Depends(require_roles(*ADMIN, "o
 
 
 @router.post("/wa/test")
-async def test_chat(body: dict, user: dict = Depends(require_roles(*ADMIN))):
+async def test_chat(body: dict, request: Request, user: dict = Depends(require_roles(*ADMIN))):
     phone = body.get("phone") or ""
     if len("".join(ch for ch in phone if ch.isdigit())) not in (10, 12):
         raise HTTPException(400, "Enter a 10-digit test mobile number")
@@ -133,7 +146,43 @@ async def test_chat(body: dict, user: dict = Depends(require_roles(*ADMIN))):
     if real:
         raise HTTPException(400, "This number belongs to a real member. Use a test number in Test Chat.")
     kind = body.get("kind") or ("button" if body.get("button_id") else "text")
-    out = await B.handle_inbound(phone, kind, body.get("text") or "", body.get("button_id"), test=True, button_title=body.get("button_title"))
+    base = (request.headers.get("origin") or "").rstrip("/")
+    out = await B.handle_inbound(phone, kind, body.get("text") or "", body.get("button_id"), test=True, button_title=body.get("button_title"),
+                                 base=base, profile_name=body.get("profile_name") or "Test Member")
+    return {"replies": out}
+
+
+# ---------------- Beauty Club agent (public, link-authenticated) ----------------
+async def _link(token: str) -> dict:
+    ln = await db.agent_links.find_one({"token": token})
+    if not ln or ln["expires_at"] < iso():
+        raise HTTPException(401, "This Beauty Club link has expired. Scan a QR code or message us on WhatsApp for a new one.")
+    return ln
+
+
+@router.get("/club/{token}")
+async def club_open(token: str):
+    ln = await _link(token)
+    cust = await db.customers.find_one({"id": ln["customer_id"]}) or {}
+    hist = await db.wa_messages.find({"phone": ln["phone"], "channel": "web"}).sort("at", -1).to_list(80)
+    if not hist:
+        await B.handle_inbound(ln["phone"], "open", test=ln.get("test", False), channel="web")
+        hist = await db.wa_messages.find({"phone": ln["phone"], "channel": "web"}).sort("at", -1).to_list(80)
+    s = await B.bot_settings()
+    return {"name": cust.get("name"), "brand": s.get("display_brand_name"), "language": cust.get("language", "en"),
+            "messages": [{"id": m["id"], "direction": m["direction"], "text": m.get("text"), "key": m.get("key"), "buttons": m.get("buttons") or [],
+                          "list": m.get("list"), "at": m["at"]} for m in reversed(hist)]}
+
+
+@router.post("/club/{token}/message")
+async def club_message(token: str, body: dict):
+    ln = await _link(token)
+    text = str(body.get("text") or "")[:500]
+    bid = body.get("button_id")
+    if not text.strip() and not bid:
+        raise HTTPException(400, "Message is empty")
+    out = await B.handle_inbound(ln["phone"], "button" if bid else "text", text, bid, test=ln.get("test", False),
+                                 button_title=body.get("button_title"), channel="web")
     return {"replies": out}
 
 
@@ -175,8 +224,15 @@ def parse_karix(p: dict) -> dict:
             if bid and bid not in W.LABELS and not bid.startswith(("lang_", "prod_")):
                 text, bid = title or bid, None
             ctype = "button" if bid else "text"
+        prof = msg.get("profile") or (((p.get("contacts") or [{}])[0]) if isinstance(p.get("contacts"), list) else {}).get("profile") or {}
+        name = msg.get("senderName") or (p.get("data") or {}).get("senderName") or prof.get("name") or (p.get("eventContent") or {}).get("senderName")
+        if not name:
+            try:
+                name = p["entry"][0]["changes"][0]["value"]["contacts"][0]["profile"]["name"]
+            except (KeyError, IndexError, TypeError):
+                name = None
         return {"type": "inbound", "from": msg["from"], "id": msg.get("id"), "kind": ctype if ctype in ("text", "button") else "other",
-                "text": text or "", "button_id": bid, "button_title": title}
+                "text": text or "", "button_id": bid, "button_title": title, "name": name}
     na = p.get("notificationAttributes") or {}
     ev = p.get("events") or {}
     mid = ev.get("mid") or p.get("mid")
@@ -185,7 +241,7 @@ def parse_karix(p: dict) -> dict:
     return {"type": "unknown"}
 
 
-async def _process_karix(payload: dict):
+async def _process_karix(payload: dict, base: str = ""):
     ev = parse_karix(payload)
     if ev["type"] == "inbound":
         if ev.get("id"):
@@ -193,7 +249,8 @@ async def _process_karix(payload: dict):
                 await db.wa_inbound_ids.insert_one({"_id": ev["id"], "at": iso()})
             except Exception:
                 return
-        await B.handle_inbound(ev["from"], ev["kind"], ev["text"], ev["button_id"], button_title=ev.get("button_title"))
+        await B.handle_inbound(ev["from"], ev["kind"], ev["text"], ev["button_id"], button_title=ev.get("button_title"),
+                               base=base, profile_name=ev.get("name"))
     elif ev["type"] == "dn":
         await db.wa_messages.update_one({"mid": ev["mid"]}, {"$set": {"delivery_status": ev["status"], "delivery_reason": ev.get("reason"), "delivery_at": iso()}})
 
@@ -209,8 +266,10 @@ async def karix_webhook(token: str, request: Request):
         raise HTTPException(400, "Invalid JSON")
     await db.wa_webhook_events.insert_one({"id": gen_id(), "payload": payload, "at": iso()})
     items = payload if isinstance(payload, list) else [payload]
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
+    base = f"https://{host}" if host else ""
     for it in items:
-        _spawn(_process_karix(it))
+        _spawn(_process_karix(it, base))
     return {"ok": True}
 
 

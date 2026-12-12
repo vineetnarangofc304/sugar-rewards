@@ -69,8 +69,9 @@ export default function Rewards() {
   const [orders, setOrders] = useState([]);
   const [form, setForm] = useState(null);
   const [dispatch, setDispatch] = useState(null);
+  const [coupons, setCoupons] = useState([]);
   const q = selectedBrand === "ALL" ? "" : `?brand=${selectedBrand}`;
-  const load = () => { api.get(`/rewards${q}`).then((r) => setRewards(r.data)); api.get(`/orders${q}`).then((r) => setOrders(r.data)); };
+  const load = () => { api.get(`/rewards${q}`).then((r) => setRewards(r.data)); api.get(`/orders${q}`).then((r) => setOrders(r.data)); api.get(`/coupons${q}`).then((r) => setCoupons(r.data)).catch(() => setCoupons([])); };
   useEffect(load, [selectedBrand]);
   const setStatus = async (o, status) => {
     if (status === "cancelled" && !window.confirm(`Cancel ${o.order_no}? ${o.points} points go back to the member and stock is restored.`)) return;
@@ -120,6 +121,19 @@ export default function Rewards() {
             </tr>))}</tbody>
         </table>
         {orders.length === 0 && <p className="text-sm text-slate-400 py-6 text-center">No orders yet.</p>}
+      </div>
+      <div className="bg-white rounded-xl border border-slate-200 p-6 mt-6 overflow-x-auto">
+        <h3 className="font-semibold font-head mb-3">Coupons issued on scan</h3>
+        <table className="w-full text-sm" data-testid="coupons-table">
+          <thead className="text-slate-400 text-xs uppercase"><tr><th className="text-left py-2">Code</th><th className="text-left">Mobile</th><th className="text-left">Offer</th><th className="text-left">Valid till</th><th className="text-left">Issued</th></tr></thead>
+          <tbody>{coupons.map((c) => (
+            <tr key={c.id} data-testid={`coupon-row-${c.code}`} className="border-t border-slate-100">
+              <td className="py-2 font-mono font-semibold text-violet-700">{c.code}{c.demo && <span className="ml-2 text-[10px] text-amber-600">TEST</span>}</td>
+              <td className="font-mono text-xs">{c.phone}</td><td className="text-xs text-slate-600 max-w-xs truncate">{c.offer}</td>
+              <td className="text-xs">{String(c.expires_at).slice(0, 10)}</td><td className="text-xs text-slate-400">{String(c.created_at).slice(0, 10)}</td>
+            </tr>))}</tbody>
+        </table>
+        {coupons.length === 0 && <p className="text-sm text-slate-400 py-6 text-center">No coupons yet.</p>}
       </div>
       {form && <RewardForm brands={brands} initial={form.id ? form : null} onClose={() => setForm(null)} onDone={() => { setForm(null); load(); }} />}
       {dispatch && <DispatchForm order={dispatch} onClose={() => setDispatch(null)} onDone={() => { setDispatch(null); load(); }} />}

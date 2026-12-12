@@ -1,9 +1,11 @@
 """Beauty Club WhatsApp bot engine: deterministic state machine over Karix, ledger, rewards and RazorpayX."""
+import os
 import re
 import asyncio
 import logging
 import secrets as pysecrets
 from datetime import datetime, timedelta
+from json import dumps as _jd
 from core import db, gen_id, iso, now_utc, IST
 import providers as P
 import wa_texts as W
@@ -26,7 +28,9 @@ BOT_DEFAULTS = {
     "support_number": "+91 80761 81988", "support_hours": "Mon–Sat, 10 AM – 6 PM", "support_email": "support@sugarcosmetics.com",
     "tnc_link": "https://in.sugarcosmetics.com/pages/terms-and-conditions", "delivery_days": 7,
     "scan_limit_per_day": 25, "upi_limit_rupees": 5000, "upi_lock_hours": 24, "maintenance_mode": False,
-    "maintenance_minutes": 30, "upi_enabled": False, "display_brand_name": "Brown Sugar", "non_serviceable_pincodes": [], "inactivity_minutes": 15, "reg_reminder_hours": 2,
+    "maintenance_minutes": 30, "upi_enabled": False, "display_brand_name": "Brown Sugar",
+    "coupon_enabled": True, "coupon_offer_text": "Show this code at your distributor to avail the current Brown Sugar offer.",
+    "coupon_valid_days": 30, "coupon_prefix": "BS", "public_app_url": "", "non_serviceable_pincodes": [], "inactivity_minutes": 15, "reg_reminder_hours": 2,
 }
 
 
@@ -67,8 +71,8 @@ class _Safe(dict):
 
 
 class Ctx:
-    def __init__(self, phone, test):
-        self.phone, self.test, self.out = phone, test, []
+    def __init__(self, phone, test, channel="whatsapp", base=""):
+        self.phone, self.test, self.out, self.channel, self.base = phone, test, [], channel, base
 
     @property
     def lang(self):
@@ -86,6 +90,8 @@ class Ctx:
 
     def say(self, key, buttons=None, lst=None, **v):
         btns = W.BUTTONS.get(key, []) if buttons is None else buttons
+        if self.channel == "whatsapp":
+            btns, lst = [], None
         msg = {"key": key, "text": self.render(key, **v), "buttons": [{"id": b, "title": self.label(b)} for b in btns]}
         if lst:
             msg["buttons"], msg["list"] = [], lst
@@ -95,8 +101,8 @@ class Ctx:
         self.out.append({"key": "system_note", "text": text, "buttons": []})
 
 
-async def _load(phone, test) -> Ctx:
-    c = Ctx(phone, test)
+async def _load(phone, test, channel="whatsapp", base="") -> Ctx:
+    c = Ctx(phone, test, channel, base)
     c.s = await bot_settings()
     c.program = await db.settings.find_one({"id": "program"}) or {}
     b = await db.brands.find_one({"id": c.s["brand_id"]}) or {}
@@ -268,6 +274,7 @@ async def do_scan(c, token):
                 return c.say("qr_used_self", buttons=["btn_menu"], date=fmt_date(fresh.get("claimed_at")))
             return c.say("qr_used_other", buttons=["btn_menu"])
         c.say("scan_ok", points=receipt["total_points"], balance=await balance(c))
+        return True
     except Exception as e:
         log.exception("scan failed: %s", e)
         c.say("scan_error", buttons=["btn_menu"])
@@ -499,7 +506,7 @@ async def place_order(c, r, address):
 async def route(c, kind, text, bid):
     t = (text or "").strip()
     up = t.upper()
-    if kind not in ("text", "button"):
+    if kind not in ("text", "button", "open"):
         return c.say("non_text")
     if up in ("STOP", "UNSUBSCRIBE"):
         c.session["opted_out"] = True
@@ -522,12 +529,22 @@ async def route(c, kind, text, bid):
         return c.say("maintenance", minutes=c.s["maintenance_minutes"])
     if c.customer and c.customer.get("status") == "blocked":
         return c.say("blocked")
+    if c.channel == "whatsapp":
+        return await wa_first_touch(c, kind, t)
+    if kind == "open":
+        return await web_open(c)
+    if (c.session.get("state") or "").startswith("PROF_") and not (bid or "").startswith(("lang_", "btn_menu")):
+        return await handle_profile(c, t, bid)
     if bid and bid.startswith("lang_") and bid[5:] in W.LANGS:
         c.session["lang"] = bid[5:]
         if registered(c):
             await db.customers.update_one({"id": c.customer["id"]}, {"$set": {"language": bid[5:]}})
+            await db.customers.update_one({"id": c.customer["id"]}, {"$set": {"language_chosen": True}})
+            c.customer["language_chosen"] = True
             c.say("language_changed", language=W.LANGS[bid[5:]])
             set_state(c, None)
+            if c.channel == "web" and await start_profile(c):
+                return
             return say_menu(c)
         set_state(c, "WELCOME")
         c.say("welcome_new", buttons=[] if c.session.get("pending_token") else None)
@@ -581,53 +598,172 @@ async def route(c, kind, text, bid):
         return await handle_upi(c, t, bid)
     if st in ("CAT", "PRODUCT", "ORDER_CONFIRM") or st.startswith("ADDR_"):
         return await handle_product(c, t, bid)
+    if c.channel == "web" and len(t) >= 2:
+        return await ai_answer(c, t)
     c.say("unrecognised", buttons=[], lst=None)
     say_menu(c)
 
 
-async def log_msg(phone, direction, msg, status, test, mid=None, error=None, kind="text"):
-    await db.wa_messages.insert_one({"id": gen_id(), "phone": phone, "direction": direction, "key": msg.get("key"),
-                                     "text": msg.get("text"), "buttons": msg.get("buttons") or [], "list": msg.get("list"),
+# ---------------- WhatsApp first touch -> agent hand-off ----------------
+async def wa_first_touch(c, kind, t):
+    if not c.customer:
+        name = " ".join((c.session.pop("wa_profile_name", None) or "").split())[:60] or "Beauty Club Member"
+        c.customer = {"id": gen_id(), "phone": c.phone, "wa_id": c.phone.lstrip("+"), "name": name, "city": None, "state": None,
+                      "language": "en", "registration_status": "complete", "profile_status": "pending", "consent": True,
+                      "marketing_opt_in": False, "demo": c.test, "brands": [c.s["brand_id"]], "created_at": iso(),
+                      "joined_via": {"channel": "whatsapp", "brand_id": c.s["brand_id"]}}
+        await db.customers.insert_one(dict(c.customer))
+        c.say("wa_registered", mobile=c.phone)
+    m = TOKEN_RE.search(t) if kind == "text" else None
+    if m and await do_scan(c, m.group(1)) and c.s.get("coupon_enabled"):
+        await issue_coupon(c, m.group(1))
+    await say_continue(c)
+
+
+async def issue_coupon(c, token):
+    days = int(c.s.get("coupon_valid_days") or 30)
+    code = f"{c.s.get('coupon_prefix') or 'BC'}-{pysecrets.token_hex(3).upper()}"
+    exp = now_utc() + timedelta(days=days)
+    await db.coupons.insert_one({"id": gen_id(), "code": code, "customer_id": c.customer["id"], "phone": c.phone,
+                                 "brand_id": c.s["brand_id"], "qr_token": token, "offer": c.s["coupon_offer_text"],
+                                 "status": "issued", "expires_at": iso(exp), "demo": c.test, "created_at": iso()})
+    c.say("coupon", code=code, offer=c.s["coupon_offer_text"], date=fmt_date(exp))
+
+
+async def say_continue(c):
+    tok = pysecrets.token_urlsafe(24)
+    await db.agent_links.insert_one({"token": tok, "customer_id": c.customer["id"], "phone": c.phone, "test": c.test,
+                                     "expires_at": iso(now_utc() + timedelta(days=30)), "created_at": iso()})
+    base = (c.s.get("public_app_url") or c.base or "").rstrip("/")
+    url = f"{base}/club/{tok}"
+    c.out.append({"key": "continue_link", "text": c.render("continue_link"), "buttons": [],
+                  "cta": {"label": c.label("btn_open_club"), "url": url}})
+
+
+# ---------------- agent (web) ----------------
+async def web_open(c):
+    if not c.customer.get("language_chosen"):
+        return say_lang_list(c)
+    c.say("welcome_back")
+    if not await start_profile(c):
+        say_menu(c)
+
+
+async def start_profile(c) -> bool:
+    if c.customer.get("profile_status") != "pending" or c.customer.get("profile_asked"):
+        return False
+    await db.customers.update_one({"id": c.customer["id"]}, {"$set": {"profile_asked": True}})
+    c.say("profile_intro", buttons=[])
+    c.say("ask_salon", buttons=["btn_skip"], name=c.customer.get("name"))
+    set_state(c, "PROF_SALON")
+    return True
+
+
+async def handle_profile(c, t, bid):
+    st, d = c.session["state"], c.session["data"]
+    if bid == "btn_skip":
+        set_state(c, None)
+        return say_menu(c)
+    if st == "PROF_SALON":
+        if not 2 <= len(t) <= 80:
+            return c.say("ask_salon", buttons=["btn_skip"], name=c.customer.get("name"))
+        set_state(c, "PROF_PIN", salon_name=" ".join(t.split()))
+        return c.say("ask_pincode", buttons=["btn_skip"])
+    if st == "PROF_PIN":
+        if not PIN_RE.match(t):
+            return c.say("invalid_pincode", buttons=["btn_skip"])
+        set_state(c, "PROF_TNC", pincode=t)
+        return c.say("tnc")
+    if st == "PROF_TNC":
+        if bid != "btn_agree":
+            return c.say("tnc")
+        await db.customers.update_one({"id": c.customer["id"]}, {"$set": {"salon_name": d.get("salon_name"), "pincode": d.get("pincode"),
+                                                                           "profile_status": "complete", "tnc_accepted_at": iso()}})
+        set_state(c, None)
+        c.say("profile_done", buttons=[])
+        say_menu(c)
+
+
+async def ai_answer(c, question):
+    """Free-text questions answered by AI strictly from this program's data."""
+    from emergentintegrations.llm.chat import LlmChat, UserMessage
+    p = c.program
+    bal = await balance(c)
+    rewards = await db.rewards.find({"brand_id": c.s["brand_id"], "active": True}, {"_id": 0, "name": 1, "points_required": 1, "stock": 1, "description": 1}).to_list(20)
+    orders = await db.reward_orders.find({"customer_id": c.customer["id"]}, {"_id": 0, "order_no": 1, "product_name": 1, "status": 1, "courier": 1, "tracking_id": 1, "created_at": 1}).sort("created_at", -1).to_list(5)
+    pays = await db.payouts.find({"customer_id": c.customer["id"]}, {"_id": 0, "amount_paise": 1, "status": 1, "utr": 1, "created_at": 1}).sort("created_at", -1).to_list(5)
+    scans = await db.qr_claims.count_documents({"customer_id": c.customer["id"]})
+    coupons = await db.coupons.find({"customer_id": c.customer["id"]}, {"_id": 0, "code": 1, "offer": 1, "expires_at": 1, "status": 1}).sort("created_at", -1).to_list(5)
+    facts = {"program": f"Beauty Club by {c.brand_name}", "member_name": c.customer.get("name"), "points_balance": bal,
+             "point_value_rupees": p.get("points_to_paise", 25) / 100, "min_redeem_points": p.get("min_redeem_points", 100),
+             "upi_redemption_available": bool(c.s.get("upi_enabled")), "total_scans": scans, "rewards_catalogue": rewards,
+             "recent_orders": orders, "recent_upi_payouts": pays, "coupons": coupons, "max_scans_per_day": c.s["scan_limit_per_day"],
+             "delivery_days": c.s["delivery_days"], "support_number": c.s["support_number"], "support_hours": c.s["support_hours"],
+             "support_email": c.s["support_email"], "terms_link": c.s["tnc_link"]}
+    system = ("You are the Beauty Club assistant for " + c.brand_name + " salon partners. Answer ONLY from the JSON facts below; "
+              "never invent offers, prices, dates or policies. If the facts don't cover it, say so briefly and give the support contact. "
+              "Earn points by scanning the QR code inside each pack. Reply in " + W.LANGS[c.lang] + ", in at most 3 short sentences, "
+              "plain text, no markdown tables. Tell the member to use the menu buttons to redeem, order or check balance.\nFACTS: "
+              + _jd(facts, default=str, ensure_ascii=False))
+    try:
+        chat = LlmChat(api_key=os.environ["EMERGENT_LLM_KEY"], session_id=f"club-{c.customer['id']}", system_message=system).with_model("anthropic", "claude-sonnet-5-5")
+        reply = await asyncio.wait_for(chat.send_message(UserMessage(text=question[:500])), 45)
+        c.out.append({"key": "ai_answer", "text": str(reply).strip()[:1500], "buttons": [{"id": "btn_menu", "title": c.label("btn_menu")}]})
+    except Exception as e:
+        log.warning("ai answer failed: %s", e)
+        c.say("unrecognised", buttons=[])
+        say_menu(c)
+
+
+async def log_msg(phone, direction, msg, status, test, mid=None, error=None, kind="text", channel="whatsapp"):
+    await db.wa_messages.insert_one({"id": gen_id(), "phone": phone, "direction": direction, "key": msg.get("key"), "channel": channel,
+                                     "text": msg.get("text"), "buttons": msg.get("buttons") or [], "list": msg.get("list"), "cta": msg.get("cta"),
                                      "kind": kind, "status": status, "mid": mid, "error": error, "test": test, "at": iso()})
 
 
-async def send_out(phone, msg, test):
+async def send_out(phone, msg, test, channel="whatsapp"):
     s = await bot_settings()
+    if channel == "web":
+        return await log_msg(phone, "out", msg, "test" if test else "web", test, channel="web")
     if test:
         return await log_msg(phone, "out", msg, "test", True)
     if not (P.karix_configured() and s.get("enabled")):
         return await log_msg(phone, "out", msg, "not_sent", False, error="Karix not configured or bot disabled")
     try:
         r = await P.karix_send(phone.lstrip("+"), s["sender_number"], msg, gen_id()[:20])
+        if not r["ok"] and msg.get("cta"):
+            msg = {**msg, "cta": None, "text": f"{msg['text']}\n\n👉 {msg['cta']['url']}"}
+            r = await P.karix_send(phone.lstrip("+"), s["sender_number"], msg, gen_id()[:20])
         await log_msg(phone, "out", msg, "sent" if r["ok"] else "failed", False, r.get("mid"), r.get("error"))
     except Exception as e:
         await log_msg(phone, "out", msg, "failed", False, error=str(e)[:300])
 
 
-async def handle_inbound(phone, kind, text="", button_id=None, test=False, button_title=None) -> list:
+async def handle_inbound(phone, kind, text="", button_id=None, test=False, button_title=None, channel="whatsapp", base="", profile_name=None) -> list:
     phone = norm_phone(phone)
     lock = _locks.setdefault(phone, asyncio.Lock())
     async with lock:
-        c = await _load(phone, test)
-        await log_msg(phone, "in", {"text": text or button_title or button_id, "key": button_id}, "received", test, kind=kind)
+        c = await _load(phone, test, channel, base)
+        if profile_name:
+            c.session["wa_profile_name"] = profile_name
+        if kind != "open":
+            await log_msg(phone, "in", {"text": text or button_title or button_id, "key": button_id}, "received", test, kind=kind, channel=channel)
         await route(c, kind, text, button_id)
         c.session["updated_at"] = iso()
         c.session["reminded"] = False
         c.session.pop("_id", None)
         await db.wa_sessions.update_one({"phone": phone}, {"$set": c.session}, upsert=True)
         for m in c.out:
-            await send_out(phone, m, test)
+            await send_out(phone, m, test, channel)
         return c.out
 
 
 async def notify(phone, key, _test=False, **v):
-    """Business-initiated message (order/payout updates, reminders) in the member's language. Test-chat items are only logged."""
-    c = await _load(phone, _test)
-    if c.session.get("opted_out"):
-        return
+    """Order/payout updates are delivered inside the Beauty Club agent (no WhatsApp after the first touch)."""
+    c = await _load(phone, _test, "web")
     c.say(key, **v)
     for m in c.out:
-        await send_out(phone, m, _test)
+        await send_out(phone, m, _test, "web")
 
 
 async def poll_payouts():

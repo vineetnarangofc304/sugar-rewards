@@ -9,6 +9,7 @@ const Bubble = ({ m, onTap, i }) => (
       {m.text}
       {!m.me && m.key && m.key !== "system_note" && <div className="text-[10px] text-slate-400 mt-1">{m.key}</div>}
       {(m.buttons || []).length > 0 && <div className="mt-2 flex flex-col gap-1">{m.buttons.map((b) => <button key={b.id} data-testid={`wa-test-btn-${b.id}`} onClick={() => onTap(b)} className="text-[#027eb5] text-sm font-medium border-t border-slate-100 pt-1">{b.title}</button>)}</div>}
+      {m.cta && <a data-testid="wa-test-cta" href={m.cta.url} target="_blank" rel="noreferrer" className="mt-2 block text-center text-[#027eb5] text-sm font-medium border-t border-slate-100 pt-1">↗ {m.cta.label}</a>}
       {m.list && <div className="mt-2 flex flex-col gap-1 border-t border-slate-100 pt-1">{m.list.rows.map((r) => <button key={r.id} data-testid={`wa-test-row-${r.id}`} onClick={() => onTap(r)} className="text-left text-[#027eb5] text-sm">• {r.title}{r.description ? ` · ${r.description}` : ""}</button>)}</div>}
     </div>
   </div>
@@ -38,7 +39,7 @@ export const WaTestChat = () => {
     <div className="grid lg:grid-cols-3 gap-6">
       <div className="bg-white rounded-xl border border-slate-200 p-6 text-sm text-slate-600 space-y-3">
         <h3 className="font-semibold font-head text-slate-800">Test the bot</h3>
-        <p>Runs the real bot logic. Replies show here and are <b>not sent</b> on WhatsApp.</p>
+        <p>Acts like a member's first WhatsApp message: sending "CLAIM &lt;demo QR code&gt;" registers them, credits points, issues a coupon and returns the <b>Open Beauty Club</b> link. Replies are <b>not sent</b> on WhatsApp.</p>
         <p className="text-amber-700 bg-amber-50 rounded-lg p-3 text-xs">Registrations, QR scans and product orders made here are recorded as real data, marked as test. UPI checks and payouts run here only while RazorpayX uses TEST keys (no real money); with live keys they are skipped.</p>
         <label className="text-xs font-semibold text-slate-600">Test mobile number</label>
         <input data-testid="wa-test-phone" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} placeholder="10-digit number" className="w-full px-3 py-2 rounded-lg border border-slate-200" />

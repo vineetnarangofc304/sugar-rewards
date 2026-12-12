@@ -29,6 +29,10 @@ def rzp_test_mode() -> bool:
 
 def karix_content(msg: dict) -> dict:
     body = msg["text"][:1024]
+    if msg.get("cta"):
+        return {"type": "INTERACTIVE", "interactive": {
+            "type": "cta_url", "body": {"text": body},
+            "action": {"name": "cta_url", "parameters": {"display_text": msg["cta"]["label"][:20], "url": msg["cta"]["url"]}}}}
     if msg.get("list"):
         lst = msg["list"]
         return {"type": "INTERACTIVE", "interactive": {

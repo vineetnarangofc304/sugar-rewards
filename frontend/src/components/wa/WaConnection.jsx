@@ -26,7 +26,8 @@ const UrlBox = ({ label, url, testid }) => (
 const FIELDS = [
   ["sender_number", "WhatsApp business number", "text"], ["support_number", "Support number", "text"],
   ["support_hours", "Support hours", "text"], ["support_email", "Support email", "text"],
-  ["display_brand_name", "Brand name shown in messages", "text"], ["tnc_link", "Terms & Conditions link", "text"], ["delivery_days", "Delivery estimate (working days)", "number"],
+  ["display_brand_name", "Brand name shown in messages", "text"], ["public_app_url", "App web address for Beauty Club links (blank = automatic)", "text"],
+  ["coupon_offer_text", "Coupon offer text", "text"], ["coupon_prefix", "Coupon code prefix", "text"], ["coupon_valid_days", "Coupon valid for (days)", "number"], ["tnc_link", "Terms & Conditions link", "text"], ["delivery_days", "Delivery estimate (working days)", "number"],
   ["scan_limit_per_day", "Max scans per member per day", "number"], ["upi_limit_rupees", "Max UPI redemption per month (₹)", "number"],
   ["upi_lock_hours", "UPI pause after 3 wrong IDs (hours)", "number"], ["inactivity_minutes", "Inactivity reminder after (minutes)", "number"],
   ["reg_reminder_hours", "Incomplete-registration reminder after (hours)", "number"], ["maintenance_minutes", "Maintenance message minutes", "number"],
@@ -43,7 +44,7 @@ export const WaConnection = () => {
     setBusy(true);
     try {
       const body = {}; FIELDS.forEach(([k, , t]) => { body[k] = t === "number" ? Number(s[k]) : s[k]; });
-      body.enabled = s.enabled; body.maintenance_mode = s.maintenance_mode; body.upi_enabled = s.upi_enabled; body.non_serviceable_pincodes = s.non_serviceable_pincodes;
+      body.enabled = s.enabled; body.maintenance_mode = s.maintenance_mode; body.upi_enabled = s.upi_enabled; body.coupon_enabled = s.coupon_enabled; body.non_serviceable_pincodes = s.non_serviceable_pincodes;
       await api.patch("/wa/settings", body); toast.success("Bot settings saved"); load();
     } catch (e) { toast.error(formatApiError(e.response?.data?.detail)); } finally { setBusy(false); }
   };
@@ -65,6 +66,7 @@ export const WaConnection = () => {
         <h3 className="font-semibold font-head text-slate-800 mb-4">Bot settings</h3>
         <div className="flex flex-wrap gap-6 mb-4 text-sm">
           <label className="flex items-center gap-2"><input data-testid="wa-enabled-toggle" type="checkbox" checked={!!s.enabled} onChange={(e) => setS({ ...s, enabled: e.target.checked })} /> Bot replies switched on</label>
+          <label className="flex items-center gap-2"><input data-testid="wa-coupon-toggle" type="checkbox" checked={!!s.coupon_enabled} onChange={(e) => setS({ ...s, coupon_enabled: e.target.checked })} /> Coupon on each scan</label>
           <label className="flex items-center gap-2"><input data-testid="wa-upi-toggle" type="checkbox" checked={!!s.upi_enabled} onChange={(e) => setS({ ...s, upi_enabled: e.target.checked })} /> UPI redemption on</label>
           <label className="flex items-center gap-2"><input data-testid="wa-maintenance-toggle" type="checkbox" checked={!!s.maintenance_mode} onChange={(e) => setS({ ...s, maintenance_mode: e.target.checked })} /> Maintenance mode</label>
         </div>

@@ -23,6 +23,7 @@ import Reports from "@/pages/Reports";
 import Team from "@/pages/Team";
 import Settings from "@/pages/Settings";
 import Simulator from "@/pages/Simulator";
+import ClubChat from "@/pages/ClubChat";
 
 function Protected({ children }) {
   const { user } = useApp();
@@ -39,6 +40,7 @@ function App() {
           <Toaster position="top-right" richColors />
           <Routes>
             <Route path="/login" element={<Login />} />
+            <Route path="/club/:token" element={<ClubChat />} />
             <Route path="/simulator" element={<Simulator />} />
             <Route path="/app/overview" element={<Protected><Overview /></Protected>} />
             <Route path="/app/brands" element={<Protected><Brands /></Protected>} />
