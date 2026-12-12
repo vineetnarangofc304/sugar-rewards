@@ -392,9 +392,9 @@ async def order_status(oid: str, body: dict, user: dict = Depends(require_roles(
             "type": "redeem_complete", "points": 0, "ref_type": "order", "ref_id": oid, "reason": "Order delivered",
             "demo": o.get("demo", False), "at": iso()})
     await audit(user, f"order.{new}", "reward_order", oid)
-    if not o.get("demo"):
-        key = {"dispatched": "order_dispatched", "delivered": "order_delivered", "cancelled": "order_failed"}[new]
-        _spawn(B.notify(o["phone"], key, order_id=o["order_no"], product_name=o["product_name"], points_required=o["points"],
+    key = {"dispatched": "order_dispatched", "delivered": "order_delivered", "cancelled": "order_failed"}[new]
+    if True:
+        _spawn(B.notify(o["phone"], key, _test=bool(o.get("demo")), order_id=o["order_no"], product_name=o["product_name"], points_required=o["points"],
                         courier=upd.get("courier"), tracking_id=upd.get("tracking_id")))
     return clean(await db.reward_orders.find_one({"id": oid}))
 

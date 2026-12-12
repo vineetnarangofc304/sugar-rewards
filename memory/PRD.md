@@ -86,3 +86,10 @@ Build an enterprise-grade, production-ready multi-brand loyalty platform "Sugar 
 - Removed "sandbox" wording from footer/Overview/Redemptions.
 - Go-live steps: deploy; in PRODUCTION admin copy Karix webhook URL (prod DB has its own token) -> Karix; RazorpayX: activate live payouts, live account number, whitelist production egress IP, live webhook.
 - Backlog: exclude demo records from Overview KPIs; queue multiple pending scans; normalise phone storage/unique index.
+
+## 2026-12-12 — WhatsApp first-touch + Beauty Club agent (iteration_7: 14/15 -> fixed)
+- WhatsApp now only: auto-register (WhatsApp profile name + mobile), credit scan, coupon code (db.coupons, prefix/offer/validity in bot settings), and "Open Beauty Club" cta_url button (text-link fallback). Any later WhatsApp message just returns a fresh link.
+- Agent: public /club/<token> (db.agent_links, 30-day, new per scan) full-screen WhatsApp-style chat (ClubChat.jsx). APIs GET /api/club/{token}, POST /api/club/{token}/message. Same engine (channel "web"), language pick, salon+pin asked once (skippable), AI answers (claude-sonnet-5-5, facts-only prompt, last 8 turns memory, 20 AI answers/hour/member).
+- Order/payout updates now posted into the agent history (incl. test orders with test flag).
+- Admin: Rewards page coupons table; Connection settings for coupon + public app URL.
+- Backlog: migrate half-registered old WhatsApp members on first touch; render *bold* in admin Test Chat; Rs 2-decimal formatting; T&C as link; mobile spacing; production needs republish + Karix inbound (MO) rule full URL.

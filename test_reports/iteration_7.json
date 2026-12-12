@@ -1,0 +1,40 @@
+{
+  "summary": "Tested the WhatsApp first-touch hand-off to the /club/<token> agent using only /api/wa/test with 90000xxxxx numbers and the club links it returned. Nothing went out on Karix (0 non-test outbound messages), the payout count stayed at 8, and UPI stayed OFF. Backend: tests/test_wa_club.py passed 14 of 15. One requested case fails: after an admin dispatches a test (demo) order, the update does not appear in the agent history. Working: (1) First touch gives exactly wa_registered (profile name + mobile), scan_ok, coupon (BS-XXXXXX, offer text, valid till about 30 days, stored in db.coupons with demo=true) and continue_link with cta {label 'Open Beauty Club', url <frontend>/club/<token>}. WhatsApp replies carry no buttons or lists. 'hi' from the same number returns only continue_link with a new link, and the old link still works. A non-demo token gets the system note and stays active. Real member 9614448267 gets 400. (2) Agent: language list on first open; English leads to language_changed, profile_intro and ask_salon with Skip; salon, then pin ('012345' rejected, '400001' accepted), then T&C, then profile_done and the menu (4 rows). Salon and pin are saved. After a reload the history is kept and the profile is not asked again. On the Skip path the member goes straight to the menu and is not asked again with a new link. (3) Balance works. Redeem > UPI says 'temporarily unavailable'. The order flow works end to end: TEST_QA_Club Kit, stock 1, catalogue, detail, Order This, 6 address steps, confirm, order_placed. CLAIM <demo token> inside the agent credits points. Hindi texts appear in Devanagari. (4) AI answers (claude-sonnet-5-5, about 2-5 s) are labelled 'Beauty Club assistant', have a Main Menu button and are factual: min 100 pts, Rs 0.25 per point, the real balance (55) and catalogue items with stock. The cricket question was declined and pointed to support contacts. (5) Security: invalid token gives 401 on GET and POST; an empty or whitespace message gives 400; GET /api/coupons needs auth. Settings validation works (http:// url, coupon_valid_days 0, coupon_enabled 'yes', 1-character offer text all give 400) and nothing changed. Frontend: the Test Chat UI shows the 4 bubbles and wa-test-cta (an <a> to /club/<token>, target=_blank), with no buttons or rows. Conversations lists the test number. Connection & Settings shows public_app_url, coupon_offer_text, coupon_prefix, coupon_valid_days and wa-coupon-toggle. The agent page (390x844) has a WhatsApp-style look, and the language, profile, menu, balance, AI answer and Menu chip all work, with no page errors. The Rewards coupons-table shows rows with a TEST marker. Regression: Overview, Reports, Products, QR, Redemptions and Rewards pages all load.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/orders/{oid}/status (dispatched/delivered/cancelled)", "issue": "Agent notify is skipped for demo/test orders (`if not o.get('demo')` in routes_wa.py ~L395), so the dispatched update never appears in the agent history (GET /api/club/<token>). The review asked for this. Also, notify() is called without _test, so for test links the message would be logged as test=False/status 'web'.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/club/{token}/message", "issue": "No rate limit on a public endpoint. Anyone with a link can send many free-text messages, and each one triggers a paid LLM call."},
+      {"endpoint": "wa_bot.ai_answer", "issue": "A new LlmChat is created for every message, so the AI has no memory of earlier turns (each question is answered alone). The catalogue facts include out-of-stock items, which is acceptable because the AI does say they are out of stock."},
+      {"endpoint": "wa_bot.route (web)", "issue": "A customer left part-way through the old WhatsApp registration (registration_status != complete) who opens a club link would go into the old REG_* flow inside the agent. This is an edge case; consider migrating such members on first touch."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Order dispatch -> agent update", "issue": "The dispatched message does not appear in the agent after reload when the order is a test order (see backend critical).", "affected_selectors": ["club-msg-*"]}
+    ],
+    "design_issues": [
+      {"screen": "Admin Test Chat", "issues": ["The coupon code shows literal WhatsApp asterisks (*BS-423E5B*). The test chat does not render *bold*, but ClubChat does."]},
+      {"screen": "Agent / messages", "issues": ["The amount reads 'worth ₹7.5'; it should be ₹7.50.", "The mobile in wa_registered shows as +919000068238 with no spacing.", "On the T&C step, 'View T&C' is a reply button, not a link that opens the T&C URL."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_wa_club.py", "/app/test_reports/pytest/wa_club.xml"],
+  "action_items": [
+    "Send order_dispatched/delivered/failed to the agent for demo/test orders too, passing _test=o.get('demo'), or at least for test-chat members, so the update appears in the agent history. Re-run tests/test_wa_club.py::TestAgent::test_product_order_and_dispatch_notify.",
+    "Add a per-link/per-phone rate limit on POST /api/club/{token}/message, at least for AI answers.",
+    "Optional: render *bold* in WaTestChat; format rupees with 2 decimals."
+  ],
+  "critical_code_review_comments": [
+    "routes_wa.order_status: `if not o.get('demo')` blocks agent notifications for test orders; notify() is also not given _test.",
+    "tests/test_wa_bot.py and tests/test_wa_golive.py cover the old WhatsApp-only registration flow (language list on WhatsApp, Start Registration). The WhatsApp channel now only does first touch, so those tests are probably obsolete. They were NOT run this time, to save the remaining demo tokens; update or retire them.",
+    "wa_bot.py is 814 lines; consider splitting the agent/AI section into its own module."
+  ],
+  "updated_files": ["/app/backend/tests/test_wa_club.py"],
+  "success_rate": {"backend": "93% (14/15)", "frontend": "100% of flows tested"},
+  "seed_data_creation": "Created test members 90000xxxxx (demo=true, names TEST_QA Ritu / TEST_QA Skip / Test Member) and 2 rewards 'TEST_QA_Club Kit' (stock 1, 5 pts). Both rewards were ordered and dispatched, then set to active=false. Coupons BS-4AB94D, BS-0D2BF0, BS-423E5B and others are demo=true. Used about 6 demo tokens; 25 brownsugar demo tokens remain. No settings changed; upi_enabled still False.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_wa_club.py -n 0 -q (uses about 2 demo tokens per run; it creates a TEST_QA_Club Kit reward, so deactivate it afterwards). Origin header = frontend URL is set on the admin session so cta urls use the frontend. A UI-created club link with completed profile: /club/udcli_bJ4bWzm7WySedr0PGpYKJhxN0h (Test Member, 9000068238). SAFETY: never call the karix webhook or cron, never enable UPI."
+}

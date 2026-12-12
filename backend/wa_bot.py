@@ -687,6 +687,10 @@ async def handle_profile(c, t, bid):
 async def ai_answer(c, question):
     """Free-text questions answered by AI strictly from this program's data."""
     from emergentintegrations.llm.chat import LlmChat, UserMessage
+    hour_ago = iso(now_utc() - timedelta(hours=1))
+    if await db.wa_messages.count_documents({"phone": c.phone, "key": "ai_answer", "at": {"$gte": hour_ago}}) >= 20:
+        c.say("unrecognised", buttons=[])
+        return say_menu(c)
     p = c.program
     bal = await balance(c)
     rewards = await db.rewards.find({"brand_id": c.s["brand_id"], "active": True}, {"_id": 0, "name": 1, "points_required": 1, "stock": 1, "description": 1}).to_list(20)
@@ -706,7 +710,11 @@ async def ai_answer(c, question):
               "plain text, no markdown tables. Tell the member to use the menu buttons to redeem, order or check balance.\nFACTS: "
               + _jd(facts, default=str, ensure_ascii=False))
     try:
-        chat = LlmChat(api_key=os.environ["EMERGENT_LLM_KEY"], session_id=f"club-{c.customer['id']}", system_message=system).with_model("anthropic", "claude-sonnet-5-5")
+        prev = await db.wa_messages.find({"phone": c.phone, "channel": "web", "text": {"$nin": [None, ""]}}).sort("at", -1).to_list(9)
+        prev = [x for x in reversed(prev)][:-1]
+        history = [{"role": "user" if x["direction"] == "in" else "assistant", "content": x["text"][:600]} for x in prev[-8:]]
+        chat = LlmChat(api_key=os.environ["EMERGENT_LLM_KEY"], session_id=f"club-{c.customer['id']}", system_message=system,
+                       initial_messages=[{"role": "system", "content": system}, *history]).with_model("anthropic", "claude-sonnet-5-5")
         reply = await asyncio.wait_for(chat.send_message(UserMessage(text=question[:500])), 45)
         c.out.append({"key": "ai_answer", "text": str(reply).strip()[:1500], "buttons": [{"id": "btn_menu", "title": c.label("btn_menu")}]})
     except Exception as e:
